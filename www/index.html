@@ -9,7 +9,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>تسجيل الحضور</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
+<script>window.addEventListener('error',function(e){try{var d=document.getElementById('errbar');if(!d){d=document.createElement('div');d.id='errbar';d.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#8E2A22;color:#fff;padding:6px 10px;font:12px/1.4 sans-serif;direction:ltr;text-align:left;word-break:break-all';(document.body||document.documentElement).appendChild(d);}d.textContent='Error: '+(e.message||'')+' (line '+(e.lineno||'?')+')';}catch(x){}});</script>
 <style>
 :root{
   --bg:#F4F6F8;--panel:#FFFFFF;--tx:#131A27;--mut:#667085;--line:#E4E8EE;--soft:#EDF0F4;
@@ -297,7 +298,7 @@ function dbg(m){ if(!DEBUG)return; var d=$('dbg'); d.style.display='block'; d.te
 
 /* ---------- التخزين والحالة ---------- */
 var DEF_EMP=['أحمد محمود','مصطفى كريم','محمد سيد','عصام عبد الله','كريم عادل','محمود حسن','يوسف علي','حسن إبراهيم'];
-var DEF_BACKEND='https://script.google.com/macros/s/AKfycbxqNIiXGv_URY-qz9vxRvUh9j2atNsHKwvy5OJ16ghc8FpK7jFuONc0gfexQXW9qQdpOA/exec';
+var DEF_BACKEND='https://script.google.com/macros/s/AKfycbzorKRJtUvobEuJB0TafCKrdKNvb03piNC80hEqN-wlrGj4exG1E__OpgQlxO7-vJIooQ/exec';
 var LS=(function(){try{localStorage.setItem('__t','1');localStorage.removeItem('__t');return localStorage;}catch(e){var m={};return{getItem:function(k){return(k in m)?m[k]:null;},setItem:function(k,v){m[k]=String(v);},removeItem:function(k){delete m[k];}};}})();
 var K='att7_';
 function jget(k,d){try{var v=JSON.parse(LS.getItem(K+k));return v==null?d:v;}catch(e){return d;}}
@@ -430,6 +431,7 @@ function flush(){
   var r=state.queue[0];
   jsonp({action:'add',ts:r.ts,empId:r.empId,empName:r.empName,type:r.type,lat:r.lat,lng:r.lng,acc:Math.round(r.acc||0),code:(state.need[r.empName]&&r.empId===state.empId)?state.myCode:''},function(err,d){
     flushing=false;
+    if(!err&&d&&d.ok===false&&(d.err==='busy'||d.err==='server'||d.err==='locked')){netErr=true;syncUI();dbg('add retry later: '+d.err);return;}
     if(!err&&d&&d.ok===false&&d.err==='code'){state.ver='';state.myCode='';save();syncUI();enforceIdentity();return;}
     if(!err&&d&&d.ok===false&&(d.err==='zone'||d.err==='unknown')){
       state.recs=state.recs.filter(function(x){return !(x.ts===r.ts&&x.empId===r.empId&&x.type===r.type);});
@@ -805,12 +807,14 @@ document.addEventListener('visibilitychange',function(){
   if(document.hidden){stopWatch();}
   else{startWatch();render();autoCheck();pullConfig();flush();}
 });
-window.addEventListener('load',function(){
-  setTimeout(function(){
-    $('splash').classList.add('off');
-    if(!state.empId)openPick(true); else {startWatch(); enforceIdentity();}
-  },650);
-});
+var booted=false;
+function boot(){
+  if(booted)return; booted=true;
+  $('splash').classList.add('off');
+  if(!state.empId)openPick(true); else {startWatch(); enforceIdentity();}
+}
+setTimeout(boot,650);   // مش مستني تحميل الخطوط أو أي حاجة من النت
+$('sync').onclick=function(){toast('الخادم: …'+(state.backend||'').slice(-16)+(navigator.onLine?'':' — مفيش إنترنت'));pullConfig();flush();};
 pullConfig();
 })();
 </script>
