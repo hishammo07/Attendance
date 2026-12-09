@@ -7,7 +7,8 @@
 <meta name="theme-color" content="#1B2A4E">
 <title>لوحة المدير — الحضور</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
+<script>window.addEventListener('error',function(e){try{var d=document.getElementById('errbar');if(!d){d=document.createElement('div');d.id='errbar';d.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#8E2A22;color:#fff;padding:6px 10px;font:12px/1.4 sans-serif;direction:ltr;text-align:left;word-break:break-all';(document.body||document.documentElement).appendChild(d);}d.textContent='Error: '+(e.message||'')+' (line '+(e.lineno||'?')+')';}catch(x){}});</script>
 <style>
 :root{--bg:#F4F6F8;--panel:#FFFFFF;--tx:#131A27;--mut:#667085;--line:#E4E8EE;--soft:#EDF0F4;--hero:#1B2A4E;--acc:#F5B544;--ok:#12946E;--bad:#D9483B;--warn:#B7791F;--blue:#2F6FDB}
 @media (prefers-color-scheme:dark){:root{--bg:#0E1219;--panel:#171C26;--tx:#EAEFF7;--mut:#8D98AB;--line:#262D3A;--soft:#1E2430;--ok:#3DD6A3;--bad:#FF8577;--warn:#F5B544;--blue:#8FB4FF}}
@@ -203,12 +204,21 @@ label{font-size:13px;color:var(--mut);display:block;margin:10px 0 4px}
 "use strict";
 var $=function(id){return document.getElementById(id)};
 
-var BACKEND_CONST="https://script.google.com/macros/s/AKfycbxqNIiXGv_URY-qz9vxRvUh9j2atNsHKwvy5OJ16ghc8FpK7jFuONc0gfexQXW9qQdpOA/exec";
+var BACKEND_CONST="https://script.google.com/macros/s/AKfycbzorKRJtUvobEuJB0TafCKrdKNvb03piNC80hEqN-wlrGj4exG1E__OpgQlxO7-vJIooQ/exec";
 var SHEET_CONST="https://docs.google.com/spreadsheets/d/1zyDCeUdIWfOs9r5iGN54oj6eQUFWbHoQ8vp7TSloN0U/edit";
 function SHEET_URL(){return localStorage.getItem("att6_sheet")||SHEET_CONST||"";}
 function BACKEND_URL(){return localStorage.getItem("att6_backend")||BACKEND_CONST||"";}
 
 var LS_STATE="att6_state", LS_REC="att6_records", LS_PIN="att6_pin";
+// لو رابط الخادم اتغيّر في الملف: امسح الرابط والـ PIN القديمين المتخزنين على الموبايل ده
+(function(){try{
+  if(localStorage.getItem("att6_defbk")!==BACKEND_CONST){
+    ["att6_backend","att6_pin","att6_unlocked"].forEach(function(k){localStorage.removeItem(k)});
+    var s0=JSON.parse(localStorage.getItem("att6_state")||"null");
+    if(s0){s0.pin="1234";localStorage.setItem("att6_state",JSON.stringify(s0));}
+    localStorage.setItem("att6_defbk",BACKEND_CONST);
+  }
+}catch(e){}})();
 var DEMO=/[?&]demo=1/.test(location.search);
 
 function loadState(){try{var s=JSON.parse(localStorage.getItem(LS_STATE));if(s)return s;}catch(e){}return {pin:"1234",employees:[],pingMin:60,shiftStart:"08:00",shiftEnd:"17:00"};}
@@ -278,6 +288,10 @@ function api(params,cb){
   s.src=BACKEND+(BACKEND.indexOf("?")>=0?"&":"?")+q;
   document.body.appendChild(s);
 }
+$("syncDot").addEventListener("click",function(){
+  toast("الخادم: …"+BACKEND_URL().slice(-16)+" | "+(online?"متصل":"مش متصل")+" | PIN محفوظ: "+(getPin()?"آه":"لا"));
+  syncFromServer();
+});
 var knownOut={},firstDraw=true;
 var AL_TXT={exit:"خرج من نطاق الشغل",far:"بعد جدًا عن الشغل",back:"رجع لنطاق الشغل",in_out:"سجّل حضور من برّه النطاق"};
 var srv={emp:null,site:null},srvV=1,autoPushed=false; // هل الخادم بيحفظ الإضافات الجديدة؟
@@ -308,6 +322,7 @@ function syncFromServer(cb){
       state.pingMin=r.pingMin||state.pingMin;
       saveState();
       if(cb)cb();
+      if(unlocked&&!$("v-pin").classList.contains("on")&&!syncFromServer._first){syncFromServer._first=1;renderLog();}   // أول اتصال بعد الفتح: حمّل السجلات فورًا
     }
   });
 }
@@ -345,9 +360,13 @@ $("btnPinGo").addEventListener("click",function(){
     unlocked=true;localStorage.setItem("att6_unlocked","1");localStorage.setItem(LS_PIN,p);
     $("pinIn").value="";showView("v-log");
   }
-  if(!online){ if(p===state.pin){ok();}else{$("pinMsg").textContent="PIN غلط، حاول تاني.";} return; }
+  $("pinMsg").textContent="بتأكد…";
   api({action:"list",pin:p},function(r){
-    if(r&&r.ok){ok();}else{$("pinMsg").textContent="PIN غلط، حاول تاني.";}
+    if(r&&r.ok){ok();}
+    else if(r&&r.err==="pin"){$("pinMsg").textContent="PIN غلط، حاول تاني.";}
+    else if(r){$("pinMsg").textContent="الخادم رد بخطأ: "+(r.err||"?");}
+    else if(p===state.pin){ok();}   // مفيش اتصال بالخادم: ادخل بالـ PIN المحفوظ هنا
+    else{$("pinMsg").textContent="مش قادر أوصل للخادم. اتأكد من النت وجرب تاني.";}
   });
 });
 if(DEMO&&location.hash==="#tab=set"){showView("v-set");}
@@ -369,6 +388,10 @@ function renderLog(){
   if(online){
     api({action:"list",pin:getPin()},function(r){
       if(r&&r.ok){mergeRecs(r.records);}
+      else if(r&&r.err==="pin"){ // الـ PIN اتغيّر أو غلط على الخادم: اطلبه تاني
+        unlocked=false;localStorage.removeItem("att6_unlocked");localStorage.removeItem(LS_PIN);
+        showView("v-pin");$("pinMsg").textContent="الـ PIN مش متطابق مع الخادم. اكتب الـ PIN الحالي (الافتراضي 1234).";return;
+      }
       drawLog();
     });
   }else drawLog();
