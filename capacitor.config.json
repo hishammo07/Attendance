@@ -1,0 +1,6 @@
+{
+  "appId": "com.attendance.app",
+  "appName": "تسجيل الحضور",
+  "webDir": "www",
+  "server": { "androidScheme": "https" }
+}
