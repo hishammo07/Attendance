@@ -297,19 +297,21 @@ function dbg(m){ if(!DEBUG)return; var d=$('dbg'); d.style.display='block'; d.te
 
 /* ---------- التخزين والحالة ---------- */
 var DEF_EMP=['أحمد محمود','مصطفى كريم','محمد سيد','عصام عبد الله','كريم عادل','محمود حسن','يوسف علي','حسن إبراهيم'];
-var DEF_BACKEND='https://script.google.com/macros/s/AKfycbwrZXa0-ixOKeJYFUUVuRMwGbznH3D2YIs4MuTHckQfsgoggJwQ-ZznC97lPUEUufJI/exec';
+var DEF_BACKEND='https://script.google.com/macros/s/AKfycbxqNIiXGv_URY-qz9vxRvUh9j2atNsHKwvy5OJ16ghc8FpK7jFuONc0gfexQXW9qQdpOA/exec';
 var LS=(function(){try{localStorage.setItem('__t','1');localStorage.removeItem('__t');return localStorage;}catch(e){var m={};return{getItem:function(k){return(k in m)?m[k]:null;},setItem:function(k,v){m[k]=String(v);},removeItem:function(k){delete m[k];}};}})();
 var K='att7_';
 function jget(k,d){try{var v=JSON.parse(LS.getItem(K+k));return v==null?d:v;}catch(e){return d;}}
 var qB=location.search.match(/[?&]backend=([^&]+)/);
 var state={
-  backend:(qB?decodeURIComponent(qB[1]):null)||LS.getItem(K+'backend')||DEF_BACKEND,
+  backend:(qB?decodeURIComponent(qB[1]):null)||(LS.getItem(K+'defbk')===DEF_BACKEND?LS.getItem(K+'backend'):null)||DEF_BACKEND,
   employees:jget('employees',null)||DEF_EMP,
   pingMin:Number(LS.getItem(K+'pingMin'))||60,
   empId:LS.getItem(K+'empId')||'',
   recs:jget('recs',[]),
   queue:jget('queue',[]),
-  site:jget('site',null),
+  sites:jget('sites',[]),
+  empSites:jget('empsites',{}),
+  strict:!!jget('strict',false),
   codes:jget('codes',{}),
   need:jget('need',{}),
   myCode:LS.getItem(K+'mycode')||'',
@@ -324,7 +326,10 @@ function save(){
   LS.setItem(K+'empId',state.empId);
   LS.setItem(K+'pingMin',state.pingMin);
   LS.setItem(K+'backend',state.backend);
-  LS.setItem(K+'site',JSON.stringify(state.site));
+  LS.setItem(K+'defbk',DEF_BACKEND);
+  LS.setItem(K+'sites',JSON.stringify(state.sites));
+  LS.setItem(K+'empsites',JSON.stringify(state.empSites));
+  LS.setItem(K+'strict',JSON.stringify(state.strict));
   LS.setItem(K+'codes',JSON.stringify(state.codes));
   LS.setItem(K+'ver',state.ver);
   LS.setItem(K+'need',JSON.stringify(state.need));
@@ -339,6 +344,23 @@ function zoneOf(site,lat,lng,acc){
   if(!site||!isFinite(lat)||!isFinite(lng))return null;
   var d=dist(site.lat,site.lng,lat,lng),eff=Math.max(0,d-Math.min(acc||0,100));
   return {z:eff<=site.r?'in':(d>site.far?'far':'out'),d:d};
+}
+
+function mySites(){
+  var all=state.sites||[],ids=state.empSites[state.empId]||[];
+  if(!ids.length)return all;
+  var f=all.filter(function(s){return ids.indexOf(s.id)>-1;});
+  return f.length?f:all;
+}
+// النطاق بالنسبة لمواقع الموظف: جوه أي موقع = in، غير كده أقرب موقع
+function curZone(lat,lng,acc){
+  var ss=mySites(),best=null;
+  for(var i=0;i<ss.length;i++){
+    var z=zoneOf(ss[i],lat,lng,acc);if(!z)continue;z.site=ss[i].name;
+    if(z.z==='in')return z;
+    if(!best||z.d<best.d)best=z;
+  }
+  return best;
 }
 
 /* ---------- أدوات ---------- */
@@ -427,7 +449,9 @@ function pullConfig(){
         var cm={},nd={};d.employees.forEach(function(e){if(e&&e.h)cm[e.name]=e.h;if(e&&e.hasCode)nd[e.name]=1;});state.codes=cm;state.need=nd;
       }
       if(d.pingMin){state.pingMin=Number(d.pingMin)||60;}
-      if(d.site&&isFinite(+d.site.lat)&&isFinite(+d.site.lng)){state.site={lat:+d.site.lat,lng:+d.site.lng,r:+d.site.r||200,far:+d.site.far||1000,strict:!!d.site.strict};}
+      if(d.v>=3){state.sites=(d.sites||[]).map(function(x){return {id:x.id,name:x.name,lat:+x.lat,lng:+x.lng,r:+x.r||200,far:+x.far||1000};});state.strict=!!d.strict;}
+      else if(d.site&&isFinite(+d.site.lat)&&isFinite(+d.site.lng)){state.sites=[{id:'s1',name:'الموقع',lat:+d.site.lat,lng:+d.site.lng,r:+d.site.r||200,far:+d.site.far||1000}];state.strict=!!d.site.strict;}
+      var es={};(d.employees||[]).forEach(function(e){if(e&&e.sites)es[e.name]=e.sites;});state.empSites=es;
       save(); renderPick(); renderMe(); syncUI(); flush(); zoneCheck(); enforceIdentity();
       dbg('get ok | names='+(d.employees?d.employees.length:0)+' | pingMin='+d.pingMin);
     } else { netErr=true; syncUI(); dbg('get FAIL '+(err?err.message:JSON.stringify(d))); }
@@ -473,8 +497,8 @@ function setGps(kind,acc){
   var g=$('gps'),t='',a='',c='';
   if(kind==='ok'){
     c=acc<=30?'good':(acc<=100?'mid':'bad');t=acc<=30?'الموقع جاهز':(acc<=100?'الموقع مقبول':'الإشارة ضعيفة');a='دقة '+num(Math.round(acc))+' م';
-    var z=(state.site&&lastFix)?zoneOf(state.site,lastFix.lat,lastFix.lng,lastFix.acc):null;
-    if(z){c=z.z==='in'?'good':(z.z==='out'?'mid':'bad');t=z.z==='in'?'جوه نطاق الشغل':(z.z==='out'?'برّه نطاق الشغل':'بعيد عن الشغل');if(z.z!=='in')a='يبعد '+num(Math.round(z.d))+' م';}
+    var z=(state.sites.length&&lastFix)?curZone(lastFix.lat,lastFix.lng,lastFix.acc):null;
+    if(z){c=z.z==='in'?'good':(z.z==='out'?'mid':'bad');t=z.z==='in'?(state.sites.length>1?'جوه '+z.site:'جوه نطاق الشغل'):(z.z==='out'?'برّه نطاق الشغل':'بعيد عن الشغل');if(z.z!=='in')a='يبعد '+num(Math.round(z.d))+' م';}
   }
   else if(kind==='wait'){t='بدور على إشارة GPS…';}
   else if(kind==='denied'){c='bad';t='الموقع مقفول: اسمح به من إعدادات المتصفح';}
@@ -490,7 +514,7 @@ function startWatch(){
 function zoneBanner(){
   var zb=$('zoneB'); if(!zb)return null;
   var w=!!state.empId&&isWorking(); if(!w)zoneState=null;
-  var z=(w&&state.site&&lastFix)?zoneOf(state.site,lastFix.lat,lastFix.lng,lastFix.acc):null;
+  var z=(w&&state.sites.length&&lastFix)?curZone(lastFix.lat,lastFix.lng,lastFix.acc):null;
   if(z&&z.z!=='in'){zb.hidden=false;zb.textContent='إنت برّه نطاق الشغل (على بُعد '+num(Math.round(z.d))+' م). خروجك بيوصل للمدير.';} else zb.hidden=true;
   return z;
 }
@@ -525,17 +549,17 @@ function doPunch(){
   var b=$('punch'); b.classList.add('busy'); $('pIcon').innerHTML=ICON_BUSY; $('pLabel').textContent='بجيب موقعك…';
   var f=DEMO?Promise.resolve({lat:30.05,lng:31.23,acc:12}):getFix();
   f.then(function(fx){
-    if(type==='in'&&state.site&&state.site.strict){
-      var zz=zoneOf(state.site,fx.lat,fx.lng,fx.acc);
+    if(type==='in'&&state.strict&&state.sites.length){
+      var zz=curZone(fx.lat,fx.lng,fx.acc);
       if(zz&&zz.z!=='in'){var er=new Error('zone');er.zone=zz;throw er;}
     }
-    var zp=state.site?zoneOf(state.site,fx.lat,fx.lng,fx.acc):null;
+    var zp=state.sites.length?curZone(fx.lat,fx.lng,fx.acc):null;
     zoneState=(type==='in'&&zp)?(zp.z==='in'?'in':'out'):null;zoneFlip=0;
     var r=mk(type,fx); busy=false; b.classList.remove('busy'); setHold(0,true);
     pushRec(r); showDone(type,r); vib([40,60,40]);
   }).catch(function(e){
     busy=false; b.classList.remove('busy'); setHold(0,true); render();
-    if(e&&e.zone){toast('مش هتقدر تسجل حضور من برّه نطاق الشغل (على بُعد '+num(Math.round(e.zone.d))+' م). قرّب من الموقع وجرب تاني.','bad');}
+    if(e&&e.zone){toast('مش هتقدر تسجل حضور من برّه نطاق الشغل (على بُعد '+num(Math.round(e.zone.d))+' م من '+(e.zone.site||'الموقع')+'). قرّب من الموقع وجرب تاني.','bad');}
     else{ if(e&&e.code===1)setGps('denied'); else setGps('err'); toast(geoMsg(e),'bad'); }
     vib(200); shake();
   });
@@ -652,7 +676,7 @@ function renderMe(){
   setAv($('meAv'),state.empId); $('meAv').style.background=state.empId?avColor(state.empId):'';
   $('meName').textContent=state.empId||'لسه ماختارتش اسمك';
   $('mePing').textContent='كل '+fmtMinLabel(state.pingMin);
-  $('bkIn').value=state.backend; $('webNote').hidden=NATIVE;$('nativeNote').hidden=!NATIVE;$('meSite').textContent=state.site?('محدد (نطاق '+num(state.site.r)+' م)'):'مش محدد'; syncUI();
+  $('bkIn').value=state.backend; $('webNote').hidden=NATIVE;$('nativeNote').hidden=!NATIVE;$('meSite').textContent=state.sites.length?(mySites().map(function(x){return x.name;}).join('، ')):'مش محدد'; syncUI();
 }
 function fmtMinLabel(m){return m>=60&&m%60===0?(m===60?'ساعة':num(m/60)+' ساعات'):num(m)+' دقيقة';}
 
