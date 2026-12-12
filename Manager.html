@@ -67,6 +67,7 @@ label{font-size:13px;color:var(--mut);display:block;margin:10px 0 4px}
 .emp-line{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 0;border-bottom:1px solid var(--line)}
 .emp-line:last-child{border-bottom:0}
 .emp-line .acts{display:flex;gap:6px}
+.emp-line .acts{flex-wrap:wrap;max-width:58%;justify-content:flex-end}
 .code{font-weight:700;letter-spacing:3px;color:var(--tx);direction:ltr;display:inline-block}
 .smallbtn{border:1px solid var(--line);border-radius:10px;padding:6px 11px;font-size:13px;font-weight:600;background:var(--panel)}
 .delbtn{border:1px solid var(--bad);color:var(--bad);border-radius:10px;padding:6px 11px;font-size:13px;font-weight:600}
@@ -146,8 +147,9 @@ label{font-size:13px;color:var(--mut);display:block;margin:10px 0 4px}
       <h2>الموظفين وأكوادهم</h2>
       <div class="warnbox" id="empWarn" hidden></div>
       <div id="empList"></div>
-      <div class="row" style="margin-top:10px"><input type="text" id="newEmp" placeholder="اسم الموظف الجديد"><button class="bigbtn btn-sec" id="btnAddEmp" style="width:auto;margin:0;padding:12px 18px">إضافة</button></div>
-      <div class="muted">كل موظف بياخد كود من ٤ أرقام، ومحدش يقدر يسجل باسمه من غيره. الكود بيظهر هنا بس على موبايلك.</div>
+      <input type="text" id="newCode" inputmode="numeric" maxlength="4" placeholder="كود الموظف ٤ أرقام (اختياري: لو فاضي بيتولّد)" style="direction:ltr;text-align:center;margin-top:10px">
+      <div class="row" style="margin-top:8px"><input type="text" id="newEmp" placeholder="اسم الموظف الجديد"><button class="bigbtn btn-sec" id="btnAddEmp" style="width:auto;margin:0;padding:12px 18px">إضافة</button></div>
+      <div class="muted">كل موظف بياخد كود من ٤ أرقام، ومحدش يقدر يسجل باسمه من غيره. <b>الكود ثابت</b> ومبيتغيرش غير لما تضغط "تعديل الكود". بيتحفظ على الخادم وبتشوفه من أي جهاز بتدخل منه بالـ PIN.</div>
     </div>
     <div class="card">
       <h2>مواعيد الشغل (الشفت)</h2>
@@ -322,6 +324,15 @@ function syncFromServer(cb){
       state.pingMin=r.pingMin||state.pingMin;
       saveState();
       if(cb)cb();
+      if(unlocked&&srvV>=3&&getPin()){
+        api({action:"codes",pin:getPin()},function(c){
+          if(c&&c.ok&&c.codes){
+            var ch=false;
+            state.employees.forEach(function(e){var sc=c.codes[e.name];if(sc&&e.code!==sc){e.code=sc;e.h=e.h||cyrb53(e.name+"|"+sc);ch=true;}});
+            if(ch){saveState();if($("v-set").classList.contains("on"))renderSettings();}
+          }
+        });
+      }
       if(unlocked&&!$("v-pin").classList.contains("on")&&!syncFromServer._first){syncFromServer._first=1;renderLog();}   // أول اتصال بعد الفتح: حمّل السجلات فورًا
     }
   });
@@ -358,7 +369,7 @@ $("btnPinGo").addEventListener("click",function(){
   var p=$("pinIn").value;
   function ok(){
     unlocked=true;localStorage.setItem("att6_unlocked","1");localStorage.setItem(LS_PIN,p);
-    $("pinIn").value="";showView("v-log");
+    $("pinIn").value="";showView("v-log");syncFromServer();
   }
   $("pinMsg").textContent="بتأكد…";
   api({action:"list",pin:p},function(r){
@@ -638,7 +649,7 @@ function monthKPI(name,monthKey){
 }
 
 //XLSX-START
-// ====== مولّد Excel (.xlsx) منسّق + رسوم بيانية أصلية، بدون مكتبات ======
+
 function crc32(str){
   var table=crc32.t;
   if(!table){
@@ -683,345 +694,392 @@ function zipStore(files){
 }
 function xesc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
 function colName(i){var s="";i++;while(i>0){var m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26);}return s;}
-// أنماط الخلايا: 0 عادي | 1 هيدر | 2 مخطط | 3 عنوان | 4 أخضر | 5 أحمر | 6 برتقالي | 7 أزرق | 8 إجمالي
-var XS={PLAIN:0,HEADER:1,BAND:2,TITLE:3,GREEN:4,RED:5,ORANGE:6,BLUE:7,TOTAL:8,HGREEN:9,HRED:10,HORANGE:11,HBLUE:12,HPURPLE:13};
-function xc(v,s){return {v:v,s:s};}
-function stylesXml(){
-  function xf(f,fill){return '<xf numFmtId="0" fontId="'+f+'" fillId="'+fill+'" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>';}
-  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-  +'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-  +'<fonts count="10">'
-  +'<font><sz val="11"/><name val="Calibri"/></font>'
-  +'<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
-  +'<font><b/><sz val="14"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
-  +'<font><b/><sz val="11"/><name val="Calibri"/></font>'
-  +'<font><b/><sz val="11"/><color rgb="FF1F7A3D"/><name val="Calibri"/></font>'
-  +'<font><b/><sz val="11"/><color rgb="FFB3372F"/><name val="Calibri"/></font>'
-  +'<font><b/><sz val="11"/><color rgb="FF9A6200"/><name val="Calibri"/></font>'
-  +'<font><b/><sz val="11"/><color rgb="FF1F5FA8"/><name val="Calibri"/></font>'
-  +'<font><b/><sz val="11"/><color rgb="FF16324F"/><name val="Calibri"/></font>'
-  +'<font><b/><sz val="11"/><color rgb="FF6C3FA8"/><name val="Calibri"/></font>'
-  +'</fonts>'
-  +'<fills count="15">'
-  +'<fill><patternFill patternType="none"/></fill>'
-  +'<fill><patternFill patternType="gray125"/></fill>'
-  +'<fill><gradientFill degree="90"><stop position="0"><color rgb="FF1B8A9E"/></stop><stop position="1"><color rgb="FF0F5B6B"/></stop></gradientFill></fill>'
-  +'<fill><patternFill patternType="solid"><fgColor rgb="FFF2F8FA"/><bgColor indexed="64"/></patternFill></fill>'
-  +'<fill><patternFill patternType="solid"><fgColor rgb="FFD9F0E0"/><bgColor indexed="64"/></patternFill></fill>'
-  +'<fill><patternFill patternType="solid"><fgColor rgb="FFFADBD8"/><bgColor indexed="64"/></patternFill></fill>'
-  +'<fill><patternFill patternType="solid"><fgColor rgb="FFFCEBCB"/><bgColor indexed="64"/></patternFill></fill>'
-  +'<fill><patternFill patternType="solid"><fgColor rgb="FFD6E8F9"/><bgColor indexed="64"/></patternFill></fill>'
-  +'<fill><patternFill patternType="solid"><fgColor rgb="FFDCE9F2"/><bgColor indexed="64"/></patternFill></fill>'
-  +'<fill><gradientFill degree="90"><stop position="0"><color rgb="FF0E4C5F"/></stop><stop position="1"><color rgb="FF09303D"/></stop></gradientFill></fill>'
-  +'<fill><patternFill patternType="solid"><fgColor rgb="FFB9E4C7"/><bgColor indexed="64"/></patternFill></fill>'
-  +'<fill><patternFill patternType="solid"><fgColor rgb="FFF5C6C0"/><bgColor indexed="64"/></patternFill></fill>'
-  +'<fill><patternFill patternType="solid"><fgColor rgb="FFF6DCAF"/><bgColor indexed="64"/></patternFill></fill>'
-  +'<fill><patternFill patternType="solid"><fgColor rgb="FFC0DBF7"/><bgColor indexed="64"/></patternFill></fill>'
-  +'<fill><patternFill patternType="solid"><fgColor rgb="FFE2D6F4"/><bgColor indexed="64"/></patternFill></fill>'
-  +'</fills>'
-  +'<borders count="2"><border/><border><left style="thin"><color rgb="FFB9C9D2"/></left><right style="thin"><color rgb="FFB9C9D2"/></right><top style="thin"><color rgb="FFB9C9D2"/></top><bottom style="thin"><color rgb="FFB9C9D2"/></bottom></border></borders>'
-  +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-  +'<cellXfs count="14">'+xf(0,0)+xf(1,2)+xf(0,3)+xf(2,9)+xf(4,4)+xf(5,5)+xf(6,6)+xf(7,7)+xf(8,8)+xf(4,10)+xf(5,11)+xf(6,12)+xf(7,13)+xf(9,14)+'</cellXfs>'
-  +'</styleSheet>';
+/* =====================================================================
+   مولّد Excel (.xlsx) احترافي: بدون مكتبات. الألوان كلها في BRAND تحت.
+   ===================================================================== */
+var BRAND={
+  company:"Concept for Electromechanical Systems",   // اسم الشركة في رأس كل شيت (فاضي = من غير اسم)
+  navy:"12263F", navy2:"1E4068", accent:"F5B544", teal:"1B8A9E",
+  ink:"1A2433", mut:"6B7788", line:"D3DAE4", band:"F4F7FB", white:"FFFFFF",
+  ok:"15895F", okBg:"E3F5EC", bad:"CF3F3F", badBg:"FBE7E7", warn:"B7701A", warnBg:"FDF0DC", blue:"2A63C2", blueBg:"E4EDFB"
+};
+var NF={int:'#,##0;-#,##0;"–"',hm:'[h]:mm;-[h]:mm;"–"',time:'h:mm\\ AM/PM',date:'yyyy-mm-dd',dec1:'#,##0.0;-#,##0.0;"–"'};
+var R=null;
+function newStyles(){R={fonts:[],fills:[],borders:[],nfs:[],xfs:[]};S({});}
+function ri(list,key){var i=list.indexOf(key);if(i<0){list.push(key);i=list.length-1;}return i;}
+function S(o){
+  o=o||{};
+  var font=ri(R.fonts,JSON.stringify({b:o.b?1:0,i:o.i?1:0,u:o.u?1:0,sz:o.sz||11,c:o.c||BRAND.ink}));
+  var fill=o.fill?ri(R.fills,o.fill)+2:0;
+  var bd=ri(R.borders,o.bd||"none");
+  var nf=o.nf?164+ri(R.nfs,o.nf):0;
+  return ri(R.xfs,JSON.stringify([font,fill,bd,nf,o.h||"center",o.wrap?1:0]));
 }
-function sheetXml(rows,widths,hasDrawing,margin){
-  var nCols=0;rows.forEach(function(r){if(r.length>nCols)nCols=r.length;});
-  var off=margin?1:0;
-  if(margin)widths=[3.5].concat(widths);
-  var x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
-  x+='<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
-  x+='<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>';
-  x+='<sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>';
-  if(widths){x+='<cols>';widths.forEach(function(w,i){x+='<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>';});x+='</cols>';}
-  x+='<sheetData>';
-  rows.forEach(function(r,ri){
-    var rh=ri===0?30:ri===1?36:19;
-    x+='<row r="'+(ri+1)+'" ht="'+rh+'" customHeight="1">';
-    r.forEach(function(c,ci){
-      var ref=colName(ci+off)+(ri+1);
-      var v=(c&&typeof c==="object")?c.v:c;
-      var st=(c&&typeof c==="object"&&c.s!=null)?c.s:0;
-      if(typeof v==="number"&&isFinite(v)){x+='<c r="'+ref+'" s="'+st+'"><v>'+v+'</v></c>';}
-      else{x+='<c r="'+ref+'" t="inlineStr" s="'+st+'"><is><t xml:space="preserve">'+xesc(v==null?"":v)+'</t></is></c>';}
+function borderXml(k){
+  function side(n,st,c){return st?'<'+n+' style="'+st+'"><color rgb="FF'+c+'"/></'+n+'>':'<'+n+'/>';}
+  var L=BRAND.line,x='<border>';
+  if(k==="grid")x+=side("left","thin",L)+side("right","thin",L)+side("top","thin",L)+side("bottom","thin",L);
+  else if(k==="bot")x+=side("left")+side("right")+side("top")+side("bottom","thin",L);
+  else if(k==="botAcc")x+=side("left")+side("right")+side("top")+side("bottom","medium",BRAND.accent);
+  else if(k==="topNavy")x+=side("left","thin",BRAND.navy)+side("right","thin",BRAND.navy)+side("top","medium",BRAND.navy)+side("bottom","thin",BRAND.navy);
+  else x+=side("left")+side("right")+side("top")+side("bottom");
+  return x+'<diagonal/></border>';
+}
+function stylesXml(){
+  var x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">';
+  if(R.nfs.length){x+='<numFmts count="'+R.nfs.length+'">'+R.nfs.map(function(c,i){return '<numFmt numFmtId="'+(164+i)+'" formatCode="'+xesc(c)+'"/>';}).join('')+'</numFmts>';}
+  x+='<fonts count="'+R.fonts.length+'">'+R.fonts.map(function(k){var f=JSON.parse(k);return '<font>'+(f.b?'<b/>':'')+(f.i?'<i/>':'')+(f.u?'<u/>':'')+'<sz val="'+f.sz+'"/><color rgb="FF'+f.c+'"/><name val="Segoe UI"/></font>';}).join('')+'</fonts>';
+  x+='<fills count="'+(R.fills.length+2)+'"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+    +R.fills.map(function(c){return '<fill><patternFill patternType="solid"><fgColor rgb="FF'+c+'"/><bgColor indexed="64"/></patternFill></fill>';}).join('')+'</fills>';
+  x+='<borders count="'+R.borders.length+'">'+R.borders.map(borderXml).join('')+'</borders>';
+  x+='<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>';
+  x+='<cellXfs count="'+R.xfs.length+'">'+R.xfs.map(function(k){var a=JSON.parse(k);
+    return '<xf numFmtId="'+a[3]+'" fontId="'+a[0]+'" fillId="'+a[1]+'" borderId="'+a[2]+'" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="'+a[4]+'" vertical="center"'+(a[5]?' wrapText="1"':'')+' readingOrder="2"/></xf>';}).join('')+'</cellXfs>';
+  x+='<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  return x;
+}
+// خلايا: قيمة / معادلة / رابط
+function xc(v,s){return {v:v,s:s};}
+function xf(formula,cached,s){return {f:formula,v:cached,s:s};}
+function xl(url,text,s){return {f:'HYPERLINK("'+String(url).replace(/"/g,'""')+'","'+String(text).replace(/"/g,'""')+'")',v:text,s:s,str:1};}
+function sheetXml(sh,idx){
+  var off=1,widths=[2].concat(sh.widths),nCols=sh.widths.length;
+  var x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
+  x+='<sheetPr>'+(sh.tab?'<tabColor rgb="FF'+sh.tab+'"/>':'')+'<pageSetUpPr fitToPage="1"/></sheetPr>';
+  x+='<sheetViews><sheetView showGridLines="0" rightToLeft="1"'+(idx===0?' tabSelected="1"':'')+' workbookViewId="0">';
+  if(sh.freeze)x+='<pane ySplit="'+sh.freeze+'" topLeftCell="A'+(sh.freeze+1)+'" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft"/>';
+  x+='</sheetView></sheetViews><sheetFormatPr defaultRowHeight="20" customHeight="1"/>';
+  x+='<cols>'+widths.map(function(w,i){return '<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>';}).join('')+'</cols><sheetData>';
+  sh.rows.forEach(function(r,ri2){
+    var ht=(sh.heights&&sh.heights[ri2])||22;
+    x+='<row r="'+(ri2+1)+'" ht="'+ht+'" customHeight="1">';
+    (r||[]).forEach(function(c,ci){
+      if(c==null)return;
+      var ref=colName(ci+off)+(ri2+1),v=c.v,st=c.s||0;
+      if(c.f!=null){
+        var isStr=c.str||typeof v==="string";
+        x+='<c r="'+ref+'" s="'+st+'"'+(isStr?' t="str"':'')+'><f>'+xesc(c.f)+'</f><v>'+xesc(v==null?"":v)+'</v></c>';
+      }else if(typeof v==="number"&&isFinite(v)){x+='<c r="'+ref+'" s="'+st+'"><v>'+v+'</v></c>';}
+      else if(v==null||v===""){x+='<c r="'+ref+'" s="'+st+'"/>';}
+      else{x+='<c r="'+ref+'" t="inlineStr" s="'+st+'"><is><t xml:space="preserve">'+xesc(v)+'</t></is></c>';}
     });
     x+='</row>';
   });
   x+='</sheetData>';
-  x+='<mergeCells count="1"><mergeCell ref="'+colName(off)+'1:'+colName(nCols-1+off)+'1"/></mergeCells>';
-  x+='<printOptions horizontalCentered="1"/><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>';
-  if(hasDrawing)x+='<drawing r:id="rId1"/>';
-  x+='</worksheet>';
-  return x;
+  if(sh.autoFilter)x+='<autoFilter ref="'+sh.autoFilter+'"/>';
+  if(sh.merges&&sh.merges.length)x+='<mergeCells count="'+sh.merges.length+'">'+sh.merges.map(function(m){return '<mergeCell ref="'+m+'"/>';}).join('')+'</mergeCells>';
+  (sh.bars||[]).forEach(function(b,i){x+='<conditionalFormatting sqref="'+b.ref+'"><cfRule type="dataBar" priority="'+(i+1)+'"><dataBar><cfvo type="num" val="0"/><cfvo type="max"/><color rgb="FF'+b.color+'"/></dataBar></cfRule></conditionalFormatting>';});
+  x+='<printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.7" bottom="0.7" header="0.3" footer="0.3"/>';
+  x+='<pageSetup paperSize="9" orientation="'+(sh.landscape?'landscape':'portrait')+'" fitToWidth="1" fitToHeight="0"/>';
+  x+='<headerFooter><oddHeader>&amp;C&amp;"Segoe UI,Bold"'+xesc(BRAND.company||"")+'</oddHeader><oddFooter>&amp;C&amp;"Segoe UI,Regular"&amp;P / &amp;N</oddFooter></headerFooter>';
+  if(sh.charts&&sh.charts.length)x+='<drawing r:id="rId1"/>';
+  return x+'</worksheet>';
 }
-// رسم بياني أصلي (عمودي) مع بيانات مخزنة + مراجع حقيقية
 function chartXml(title,cats,series,legend){
+  var tx=function(sz,col,b){return '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="'+sz+'" b="'+(b?1:0)+'"><a:solidFill><a:srgbClr val="'+col+'"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="ar-EG"/></a:p></c:txPr>';};
   var s='';
   series.forEach(function(se,i){
-    var colr=se.color||"2F9E6E";
     s+='<c:ser><c:idx val="'+i+'"/><c:order val="'+i+'"/>'
       +'<c:tx><c:strRef><c:f>'+xesc(se.refName)+'</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>'+xesc(se.name)+'</c:v></c:pt></c:strCache></c:strRef></c:tx>'
-      +'<c:spPr><a:solidFill><a:srgbClr val="'+colr+'"/></a:solidFill></c:spPr>'
-      +'<c:invertIfNegative val="0"/>'
-      +'<c:cat><c:strRef><c:f>'+xesc(se.refCat)+'</c:f><c:strCache><c:ptCount val="'+cats.length+'"/>'
-      +cats.map(function(c,j){return '<c:pt idx="'+j+'"><c:v>'+xesc(c)+'</c:v></c:pt>';}).join('')
-      +'</c:strCache></c:strRef></c:cat>'
-      +'<c:val><c:numRef><c:f>'+xesc(se.refVal)+'</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="'+se.vals.length+'"/>'
-      +se.vals.map(function(v,j){return '<c:pt idx="'+j+'"><c:v>'+v+'</c:v></c:pt>';}).join('')
-      +'</c:numCache></c:numRef></c:val></c:ser>';
+      +'<c:spPr><a:solidFill><a:srgbClr val="'+se.color+'"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>'
+      +'<c:dLbls><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'+tx(900,BRAND.ink,1)+'<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>'
+      +'<c:cat><c:strRef><c:f>'+xesc(se.refCat)+'</c:f><c:strCache><c:ptCount val="'+cats.length+'"/>'+cats.map(function(c,j){return '<c:pt idx="'+j+'"><c:v>'+xesc(c)+'</c:v></c:pt>';}).join('')+'</c:strCache></c:strRef></c:cat>'
+      +'<c:val><c:numRef><c:f>'+xesc(se.refVal)+'</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="'+se.vals.length+'"/>'+se.vals.map(function(v,j){return '<c:pt idx="'+j+'"><c:v>'+v+'</c:v></c:pt>';}).join('')+'</c:numCache></c:numRef></c:val></c:ser>';
   });
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
   +'<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-  +'<c:chart><c:title><c:tx><c:rich><a:bodyPr rtlCol="0"/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1300" b="1"/></a:pPr><a:r><a:rPr lang="ar-EG" b="1" sz="1300"/><a:t>'+xesc(title)+'</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>'
-  +'<c:autoTitleDeleted val="0"/>'
-  +'<c:plotArea><c:layout/>'
-  +'<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>'
-  +s
-  +'<c:gapWidth val="80"/><c:overlap val="-10"/>'
-  +'<c:axId val="100000001"/><c:axId val="100000002"/></c:barChart>'
-  +'<c:catAx><c:axId val="100000001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="100000002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAligment val="ctr"/><c:lblOffset val="100"/></c:catAx>'
-  +'<c:valAx><c:axId val="100000002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="100000001"/><c:crosses val="autoZero"/></c:valAx>'
-  +'</c:plotArea>'+(legend?'<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>':'')
+  +'<c:roundedCorners val="0"/><c:chart>'
+  +'<c:title><c:tx><c:rich><a:bodyPr rtlCol="0"/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"/></a:pPr><a:r><a:rPr lang="ar-EG" sz="1200" b="1"><a:solidFill><a:srgbClr val="'+BRAND.navy+'"/></a:solidFill></a:rPr><a:t>'+xesc(title)+'</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>'
+  +'<c:autoTitleDeleted val="0"/><c:plotArea><c:layout/>'
+  +'<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>'+s+'<c:gapWidth val="70"/><c:overlap val="-8"/><c:axId val="100000001"/><c:axId val="100000002"/></c:barChart>'
+  +'<c:catAx><c:axId val="100000001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="'+BRAND.line+'"/></a:solidFill></a:ln></c:spPr>'+tx(900,BRAND.mut,0)+'<c:crossAx val="100000002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>'
+  +'<c:valAx><c:axId val="100000002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E6EBF2"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>'+tx(900,BRAND.mut,0)+'<c:crossAx val="100000001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>'
+  +'</c:plotArea>'+(legend?'<c:legend><c:legendPos val="b"/><c:overlay val="0"/>'+tx(900,BRAND.ink,0)+'</c:legend>':'')
   +'<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
-  +'<c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln><a:solidFill><a:srgbClr val="D0D7DE"/></a:solidFill></a:ln></c:spPr>'
-  +'</c:chartSpace>';
+  +'<c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="'+BRAND.line+'"/></a:solidFill></a:ln></c:spPr></c:chartSpace>';
 }
 function drawingXml(frames){
-  var x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-  +'<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
+  var x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
   frames.forEach(function(f,i){
-    x+='<xdr:twoCellAnchor>'
-    +'<xdr:from><xdr:col>'+f.from[0]+'</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>'+f.from[1]+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>'
+    x+='<xdr:twoCellAnchor><xdr:from><xdr:col>'+f.from[0]+'</xdr:col><xdr:colOff>60000</xdr:colOff><xdr:row>'+f.from[1]+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>'
     +'<xdr:to><xdr:col>'+f.to[0]+'</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>'+f.to[1]+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>'
-    +'<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="'+(i+2)+'" name="chart'+(i+1)+'"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>'
-    +'<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>'
-    +'<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId'+(i+1)+'"/></a:graphicData></a:graphic>'
-    +'</xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>';
+    +'<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="'+(i+2)+'" name="chart'+(i+1)+'"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>'
+    +'<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId'+(i+1)+'"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>';
   });
   return x+'</xdr:wsDr>';
 }
 function relsXml(rels){
-  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-  +'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-  +rels.map(function(r){return '<Relationship Id="'+r.id+'" Type="'+r.type+'" Target="'+r.target+'"/>';}).join('')
-  +'</Relationships>';
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+  +rels.map(function(r){return '<Relationship Id="'+r.id+'" Type="'+r.type+'" Target="'+r.target+'"/>';}).join('')+'</Relationships>';
 }
 function buildXlsx(sheets){
-  // sheets: [{name, rows, widths, charts?: [{title,cats,series,from,to}]}]
-  var chartFiles=[],drawingFiles=[],drawingRels=[],sheetRels={};
+  var chartFiles=[],drawingFiles=[],drawingRels=[],sheetRels={},cn=0;
   sheets.forEach(function(sh,si){
     if(sh.charts&&sh.charts.length){
       var rels=[];
       sh.charts.forEach(function(ch,ci){
-        chartFiles.push({name:"xl/charts/chart"+(ci+1)+".xml",data:utf8Bytes(chartXml(ch.title,ch.cats,ch.series,ch.legend))});
-        rels.push({id:"rId"+(ci+1),type:"http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart",target:"../charts/chart"+(ci+1)+".xml"});
+        cn++;
+        chartFiles.push({name:"xl/charts/chart"+cn+".xml",data:utf8Bytes(chartXml(ch.title,ch.cats,ch.series,ch.legend))});
+        rels.push({id:"rId"+(ci+1),type:"http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart",target:"../charts/chart"+cn+".xml"});
       });
       drawingFiles.push({name:"xl/drawings/drawing"+(si+1)+".xml",data:utf8Bytes(drawingXml(sh.charts))});
       drawingRels.push({name:"xl/drawings/_rels/drawing"+(si+1)+".xml.rels",data:utf8Bytes(relsXml(rels))});
       sheetRels[si+1]=relsXml([{id:"rId1",type:"http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing",target:"../drawings/drawing"+(si+1)+".xml"}]);
     }
   });
-  var ct='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-    +'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-    +'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-    +'<Default Extension="xml" ContentType="application/xml"/>'
+  var ct='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+    +'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
     +'<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
     +'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
     +sheets.map(function(sh,i){return '<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';}).join('')
-    +drawingFiles.map(function(d,i){return '<Override PartName="/xl/drawings/drawing'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>';}).join('')
-    +chartFiles.map(function(c,i){return '<Override PartName="/xl/charts/chart'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>';}).join('')
-    +'</Types>';
+    +drawingFiles.map(function(d,i){return '<Override PartName="/'+d.name+'" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>';}).join('')
+    +chartFiles.map(function(c){return '<Override PartName="/'+c.name+'" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>';}).join('')+'</Types>';
   var rels=relsXml([{id:"rId1",type:"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",target:"xl/workbook.xml"}]);
-  var wb='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-    +'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-    +'<workbookViews><workbookView/></workbookViews><sheets>'
-    +sheets.map(function(sh,i){return '<sheet name="'+xesc(sh.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>';}).join('')
-    +'</sheets></workbook>';
-  var wbrels=relsXml(
-    sheets.map(function(sh,i){return {id:"rId"+(i+1),type:"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet",target:"worksheets/sheet"+(i+1)+".xml"};})
-    .concat([{id:"rId"+(sheets.length+1),type:"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles",target:"styles.xml"}])
-  );
-  var files=[
-    {name:"[Content_Types].xml",data:utf8Bytes(ct)},
-    {name:"_rels/.rels",data:utf8Bytes(rels)},
-    {name:"xl/workbook.xml",data:utf8Bytes(wb)},
-    {name:"xl/_rels/workbook.xml.rels",data:utf8Bytes(wbrels)},
-    {name:"xl/styles.xml",data:utf8Bytes(stylesXml())}
-  ];
+  var dn='';
   sheets.forEach(function(sh,i){
-    files.push({name:"xl/worksheets/sheet"+(i+1)+".xml",data:utf8Bytes(sheetXml(sh.rows,sh.widths,!!(sh.charts&&sh.charts.length),sh.margin!==false))});
+    var q="'"+sh.name.replace(/'/g,"''")+"'";
+    if(sh.autoFilter){var m=sh.autoFilter.match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/);dn+='<definedName name="_xlnm._FilterDatabase" localSheetId="'+i+'" hidden="1">'+xesc(q)+'!$'+m[1]+'$'+m[2]+':$'+m[3]+'$'+m[4]+'</definedName>';}
+    if(sh.freeze)dn+='<definedName name="_xlnm.Print_Titles" localSheetId="'+i+'">'+xesc(q)+'!$'+sh.freeze+':$'+sh.freeze+'</definedName>';
+  });
+  var wb='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    +'<bookViews><workbookView/></bookViews><sheets>'
+    +sheets.map(function(sh,i){return '<sheet name="'+xesc(sh.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>';}).join('')+'</sheets>'
+    +(dn?'<definedNames>'+dn+'</definedNames>':'')+'<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>';
+  var wbrels=relsXml(sheets.map(function(sh,i){return {id:"rId"+(i+1),type:"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet",target:"worksheets/sheet"+(i+1)+".xml"};})
+    .concat([{id:"rId"+(sheets.length+1),type:"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles",target:"styles.xml"}]));
+  var files=[{name:"[Content_Types].xml",data:utf8Bytes(ct)},{name:"_rels/.rels",data:utf8Bytes(rels)},{name:"xl/workbook.xml",data:utf8Bytes(wb)},{name:"xl/_rels/workbook.xml.rels",data:utf8Bytes(wbrels)},{name:"xl/styles.xml",data:utf8Bytes(stylesXml())}];
+  sheets.forEach(function(sh,i){
+    files.push({name:"xl/worksheets/sheet"+(i+1)+".xml",data:utf8Bytes(sheetXml(sh,i))});
     if(sheetRels[i+1])files.push({name:"xl/worksheets/_rels/sheet"+(i+1)+".xml.rels",data:utf8Bytes(sheetRels[i+1])});
   });
-  files=files.concat(drawingFiles,drawingRels,chartFiles);
-  return zipStore(files);
+  return zipStore(files.concat(drawingFiles,drawingRels,chartFiles));
 }
 
-// بناء ملف الشهر الكامل: ملخص + لوحة مؤشرات + شيت لكل يوم + شيت لكل موظف + كل الشهور
+// ===== بناء المصنّف: ملخص + سجل يومي + خروج من النطاق + شيت لكل موظف + كل الشهور =====
 function buildWorkbook(o){
-  var usedNames={};
-  function sname(n){
-    n=String(n).replace(/[:\\\/\?\*\[\]]/g,"-");
-    if(n.length>31)n=n.slice(0,31);
-    var base=n,i=2;
-    while(usedNames[n]){n=base.slice(0,26)+" ("+i+")";i++;}
-    usedNames[n]=1;return n;
+  newStyles();
+  var B=BRAND,used={},sheets=[],today=o.dayKey(Date.now()),hasS=!!o.hasSites;
+  var gen=today+" — "+o.fmtTime(Date.now());
+  function sname(n){n=String(n).replace(/[:\\\/\?\*\[\]]/g,"-");if(n.length>31)n=n.slice(0,31);var base=n,i=2;while(used[n]){n=base.slice(0,26)+" ("+i+")";i++;}used[n]=1;return n;}
+  function dser(k){var p=k.split("-");return Date.UTC(+p[0],+p[1]-1,+p[2])/864e5+25569;}
+  function tfr(ts){var d=new Date(ts);return (d.getHours()*60+d.getMinutes())/1440;}
+  function wday(k){var p=k.split("-");return new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString("ar-EG",{weekday:"long"});}
+  function L(c){return colName(c+1);}                       // رقم العمود في المصفوفة -> حرف (B,C,...)
+  function r2(x){return Math.round(x*100)/100;}
+  function bs(band,x){var s={bd:"grid",fill:band?B.band:null};for(var k in x)s[k]=x[k];return S(s);}
+  var sty={
+    co:S({b:1,sz:20,c:B.white,fill:B.navy}), ti:S({b:1,sz:13,c:B.accent,fill:B.navy}), dt:S({sz:10,c:B.mut,fill:B.band}),
+    sec:S({b:1,sz:13,c:B.navy,bd:"botAcc"}), hd:S({b:1,c:B.white,fill:B.navy2,bd:"grid",wrap:1}),
+    okS:S({b:1,c:B.ok,fill:B.okBg,bd:"grid"}), badS:S({b:1,c:B.bad,fill:B.badBg,bd:"grid"}), warnS:S({b:1,c:B.warn,fill:B.warnBg,bd:"grid"}), blueS:S({b:1,c:B.blue,fill:B.blueBg,bd:"grid"}),
+    sig:S({c:B.mut,sz:11})
+  };
+  function tot(nf){return S({b:1,c:B.white,fill:B.navy,bd:"topNavy",nf:nf});}
+  function fillTo(row,nC,s){for(var c=row.length;c<nC;c++)row[c]=xc(null,s);}
+  function put(rows,r,c0,c1,v,s,merges){rows[r]=rows[r]||[];rows[r][c0]=xc(v,s);for(var c=c0+1;c<=c1;c++)rows[r][c]=xc(null,s);if(c1>c0)merges.push(L(c0)+(r+1)+":"+L(c1)+(r+1));}
+  function banner(rows,heights,merges,nC,title){
+    heights[0]=8;
+    put(rows,1,0,nC-1,B.company||"تقرير الحضور والانصراف",sty.co,merges);heights[1]=38;
+    put(rows,2,0,nC-1,title,sty.ti,merges);heights[2]=26;
+    put(rows,3,0,nC-1,"تاريخ التصدير: "+gen,sty.dt,merges);heights[3]=20;
+    heights[4]=10;
   }
-  var sheets=[];
-  // 1) مؤشرات الشهر لكل موظف
-  var kpiRows=[
-    [xc("📊 مؤشرات الحضور — شهر "+o.monthKey,XS.TITLE)],
-    [["الاسم",XS.HEADER],["أيام الحضور",XS.HGREEN],["أيام الغياب (بدون الجمعة)",XS.HRED],["إجمالي ساعات الشغل",XS.HBLUE],["متوسط وقت الحضور",XS.HPURPLE],["إجمالي التأخير (دقيقة)",XS.HRED],["مرات الخروج البدري",XS.HORANGE],["إجمالي السهر (دقيقة)",XS.HBLUE]].map(function(pp){return xc(pp[0],pp[1]);})
-  ];
-  var mPresent=0,mAbsent=0,mWork=0,mLate=0,mEarly=0,mOT=0;
-  var kps=o.list.map(function(n){
-    var kp=o.monthKPI(n,o.monthKey);
-    mPresent+=kp.present;mAbsent+=kp.absent;mWork+=kp.totalWorked;mLate+=kp.totalLate;mEarly+=kp.earlyCount;mOT+=kp.totalOT;
-    return {n:n,kp:kp};
-  });
-  kps.forEach(function(x,idx){
-    var band=(idx%2)?XS.BAND:XS.PLAIN;
-    kpiRows.push([
-      xc(x.n,band),
-      xc(x.kp.present,x.kp.present?XS.GREEN:band),
-      xc(x.kp.absent,x.kp.absent?XS.RED:XS.GREEN),
-      xc(x.kp.totalWorked>60000?o.fmtDur(x.kp.totalWorked):"—",band),
-      xc(x.kp.avgIn,band),
-      xc(x.kp.totalLate,x.kp.totalLate?XS.RED:XS.GREEN),
-      xc(x.kp.earlyCount,x.kp.earlyCount?XS.ORANGE:band),
-      xc(x.kp.totalOT,x.kp.totalOT?XS.BLUE:band)
-    ]);
-  });
-  kpiRows.push([xc("الإجمالي",XS.TOTAL),xc(mPresent,XS.TOTAL),xc(mAbsent,XS.TOTAL),xc(mWork>60000?o.fmtDur(mWork):"—",XS.TOTAL),xc("—",XS.TOTAL),xc(mLate,XS.TOTAL),xc(mEarly,XS.TOTAL),xc(mOT,XS.TOTAL)]);
-  sheets.push({name:sname("مؤشرات "+o.monthKey),rows:kpiRows,widths:[22,11,19,15,14,16,15,14]});
-  // 2) لوحة المؤشرات بالرسومات
-  var dashName=sname("لوحة المؤشرات");
-  var qn="'"+dashName+"'";
-  var dashRows=[
-    [xc("📈 لوحة المؤشرات — شهر "+o.monthKey,XS.TITLE)],
-    [["الاسم",XS.HEADER],["ساعات الشغل (ساعة)",XS.HBLUE],["التأخير (دقيقة)",XS.HRED],["أيام الحضور",XS.HGREEN],["أيام الغياب",XS.HORANGE],["السهر (دقيقة)",XS.HPURPLE]].map(function(pp){return xc(pp[0],pp[1]);})
-  ];
-  kps.forEach(function(x,idx){
-    var band=(idx%2)?XS.BAND:XS.PLAIN;
-    dashRows.push([
-      xc(x.n,band),
-      xc(Math.round(x.kp.totalWorked/36000)/100,band),
-      xc(x.kp.totalLate,x.kp.totalLate?XS.RED:XS.GREEN),
-      xc(x.kp.present,x.kp.present?XS.GREEN:band),
-      xc(x.kp.absent,x.kp.absent?XS.RED:XS.GREEN),
-      xc(x.kp.totalOT,x.kp.totalOT?XS.BLUE:band)
-    ]);
-  });
-  var dn=o.list.length;
-  var rng=function(col){return qn+"!$"+col+"$3:$"+col+"$"+(2+dn);};
-  var catR=rng("B");
-  var dashCharts=[
-    {title:"ساعات الشغل لكل موظف",from:[1,dn+4],to:[6,dn+19],cats:o.list,
-      series:[{name:"ساعات الشغل (ساعة)",color:"3D9B6E",refName:qn+"!$C$2",refCat:catR,refVal:rng("C"),vals:kps.map(function(x){return Math.round(x.kp.totalWorked/36000)/100;})}]},
-    {title:"دقائق التأخير لكل موظف",from:[7,dn+4],to:[12,dn+19],cats:o.list,
-      series:[{name:"التأخير (دقيقة)",color:"E2605F",refName:qn+"!$D$2",refCat:catR,refVal:rng("D"),vals:kps.map(function(x){return x.kp.totalLate;})}]},
-    {title:"الحضور مقابل الغياب",from:[1,dn+20],to:[6,dn+35],cats:o.list,legend:true,
-      series:[
-        {name:"أيام الحضور",color:"3D9B6E",refName:qn+"!$E$2",refCat:catR,refVal:rng("E"),vals:kps.map(function(x){return x.kp.present;})},
-        {name:"أيام الغياب",color:"E2605F",refName:qn+"!$F$2",refCat:catR,refVal:rng("F"),vals:kps.map(function(x){return x.kp.absent;})}
-      ]}
-  ];
-  sheets.push({name:dashName,rows:dashRows,widths:[22,14,13,11,11,12,13,13,13,13,13,13],charts:dashCharts});
-  // 3) شيت لكل يوم في الشهر (ما عدا الجمعة)
-  function dayRowsFor(k){
-    var rows=[
-      [xc("📋 سجل الحضور — يوم "+k,XS.TITLE)],
-      ["الاسم","الحالة","الحضور","الانصراف","ساعات الشغل","تأخير (دقيقة)","خروج بدري (دقيقة)","سهر (دقيقة)","نقط تتبع","آخر موقع"].map(function(h){return xc(h,XS.HEADER);})
-    ];
-    var tLate=0,tEarly=0,tOT=0,tPings=0,tWork=0,tPresent=0;
-    o.list.forEach(function(n,idx){
-      var st=o.dayStats(n,k);
-      var band=(idx%2)?XS.BAND:XS.PLAIN;
-      var status,stStyle;
-      if(!st.has){status="غايب";stStyle=XS.RED;}
-      else if(st.working){status="حاضر دلوقتي";stStyle=XS.GREEN;tPresent++;}
-      else if(st.lastOut){status="انصرف";stStyle=XS.GREEN;tPresent++;}
-      else{status="موقع بس";stStyle=XS.BLUE;tPresent++;}
-      tLate+=st.lateMin;tEarly+=st.earlyMin;tOT+=st.otMin;tPings+=st.pings||0;tWork+=st.worked;
-      rows.push([
-        xc(n,band),xc(status,stStyle),
-        xc(st.firstIn?o.fmtTime(st.firstIn):"—",band),
-        xc(st.lastOut?o.fmtTime(st.lastOut):(st.working?"لسه شغال":"—"),band),
-        xc(st.worked>60000?o.fmtDur(st.worked):"—",band),
-        xc(st.lateMin||0,st.lateMin?XS.RED:XS.GREEN),
-        xc(st.earlyMin||0,st.earlyMin?XS.ORANGE:band),
-        xc(st.otMin||0,st.otMin?XS.BLUE:band),
-        xc(st.pings||0,band),
-        xc((st.lastAny&&st.lastAny.lat)?o.mapLink(st.lastAny):"—",band)
-      ]);
-    });
-    rows.push([xc("الإجمالي ("+tPresent+" حاضر)",XS.TOTAL),xc("",XS.TOTAL),xc("",XS.TOTAL),xc("",XS.TOTAL),
-      xc(tWork>60000?o.fmtDur(tWork):"—",XS.TOTAL),xc(tLate,XS.TOTAL),xc(tEarly,XS.TOTAL),xc(tOT,XS.TOTAL),xc(tPings,XS.TOTAL),xc("",XS.TOTAL)]);
-    return rows;
+  function card(rows,heights,merges,r,c0,c1,label,val,col,nf){
+    put(rows,r,c0,c1,label,S({sz:10,c:B.mut,fill:B.band,bd:"grid"}),merges);
+    put(rows,r+1,c0,c1,val,S({b:1,sz:22,c:col,fill:B.band,bd:"grid",nf:nf}),merges);
+    heights[r]=22;heights[r+1]=40;
   }
   var mdays=o.monthDays(o.monthKey);
-  mdays.forEach(function(k){
-    if(o.isFriday(k))return;
-    sheets.push({name:sname("يوم "+k),rows:dayRowsFor(k),widths:[22,13,10,11,13,12,14,11,10,36]});
-  });
-  // 4) شيت لكل موظف (كل أيام الشهر ما عدا الجمعة)
-  o.list.forEach(function(n){
-    var rows=[
-      [xc("👤 سجل الموظف: "+n+" — شهر "+o.monthKey,XS.TITLE)],
-      [["التاريخ",XS.HEADER],["الحالة",XS.HEADER],["الحضور",XS.HEADER],["الانصراف",XS.HEADER],["ساعات الشغل",XS.HBLUE],["تأخير (دقيقة)",XS.HRED],["خروج بدري (دقيقة)",XS.HORANGE],["سهر (دقيقة)",XS.HBLUE],["نقط تتبع",XS.HEADER]].map(function(pp){return xc(pp[0],pp[1]);})
+  function statusOf(st,k){
+    if(!st.has)return k===today?["لسه ماسجلش",sty.warnS]:["غايب",sty.badS];
+    if(st.working)return ["شغال دلوقتي",sty.okS];
+    if(st.lastOut)return ["انصرف",sty.okS];
+    return ["موقع بس",sty.blueS];
+  }
+  function extra(n){var pings=0,exits=0,outMin=0;mdays.forEach(function(k){var st=o.dayStats(n,k);pings+=st.pings||0;if(hasS){var g=o.geoDay(n,k);exits+=g.exits;outMin+=Math.round(g.outMs/60000);}});return {pings:pings,exits:exits,outMin:outMin};}
+  var xLabel=hasS?"خروج من النطاق (مرة)":"نقاط التتبع";
+
+  /* ---------------- 1) الملخص ---------------- */
+  var kps=o.list.map(function(n){return {n:n,kp:o.monthKPI(n,o.monthKey),ex:extra(n)};});
+  var sum={present:0,absent:0,hrs:0,late:0,early:0,ot:0,x:0};
+  kps.forEach(function(x){sum.present+=x.kp.present;sum.absent+=x.kp.absent;sum.hrs+=x.kp.totalWorked/36e5;sum.late+=x.kp.totalLate;sum.early+=x.kp.earlyCount;sum.ot+=x.kp.totalOT;sum.x+=hasS?x.ex.exits:x.ex.pings;});
+  sum.hrs=r2(sum.hrs);
+  var rows=[],hts={},mg=[],C=9;
+  banner(rows,hts,mg,C,"التقرير الشهري للحضور والانصراف — شهر "+o.monthKey);
+  card(rows,hts,mg,5,0,2,"أيام الحضور",sum.present,B.ok,NF.int);
+  card(rows,hts,mg,5,3,5,"ساعات الشغل",sum.hrs,B.blue,NF.dec1);
+  card(rows,hts,mg,5,6,8,"إجمالي التأخير (دقيقة)",sum.late,sum.late?B.bad:B.ok,NF.int);
+  hts[7]=8;
+  card(rows,hts,mg,8,0,2,"أيام الغياب (بدون الجمعة)",sum.absent,sum.absent?B.bad:B.ok,NF.int);
+  card(rows,hts,mg,8,3,5,"خروج بدري (مرة)",sum.early,sum.early?B.warn:B.ok,NF.int);
+  card(rows,hts,mg,8,6,8,hasS?"خروج من النطاق (مرة)":"نقاط التتبع المسجلة",sum.x,hasS&&sum.x?B.bad:B.mut,NF.int);
+  hts[10]=14;
+  put(rows,11,0,C-1,"ملخص الموظفين",sty.sec,mg);hts[11]=28;
+  var H=12;
+  rows[H]=["الموظف","أيام الحضور","أيام الغياب","ساعات الشغل","متوسط وقت الحضور","التأخير (د)","خروج بدري (مرة)","السهر (د)",xLabel].map(function(h){return xc(h,sty.hd);});hts[H]=34;
+  kps.forEach(function(x,i){
+    var b=!!(i%2),kp=x.kp;
+    rows[H+1+i]=[
+      xc(x.n,bs(b,{b:1})),
+      xc(kp.present,bs(b,{nf:NF.int,c:kp.present?B.ok:B.mut,b:!!kp.present})),
+      xc(kp.absent,bs(b,{nf:NF.int,c:kp.absent?B.bad:B.mut,b:!!kp.absent})),
+      xc(r2(kp.totalWorked/36e5),bs(b,{nf:NF.dec1,b:1})),
+      xc(kp.avgIn,bs(b)),
+      xc(kp.totalLate,bs(b,{nf:NF.int,c:kp.totalLate?B.bad:B.mut,b:!!kp.totalLate})),
+      xc(kp.earlyCount,bs(b,{nf:NF.int,c:kp.earlyCount?B.warn:B.mut,b:!!kp.earlyCount})),
+      xc(kp.totalOT,bs(b,{nf:NF.int,c:kp.totalOT?B.blue:B.mut,b:!!kp.totalOT})),
+      xc(hasS?x.ex.exits:x.ex.pings,bs(b,{nf:NF.int,c:(hasS&&x.ex.exits)?B.bad:B.mut,b:!!(hasS&&x.ex.exits)}))
     ];
-    var tW=0,tL=0,tE=0,tOT=0,tP=0,pres=0,ri=0;
-    mdays.forEach(function(k){
-      if(o.isFriday(k))return;
-      var st=o.dayStats(n,k);
-      var band=(ri%2)?XS.BAND:XS.PLAIN;ri++;
-      var status,stStyle;
-      if(!st.has){status="غايب";stStyle=XS.RED;}
-      else if(st.working){status="حاضر دلوقتي";stStyle=XS.GREEN;pres++;}
-      else if(st.lastOut){status="انصرف";stStyle=XS.GREEN;pres++;}
-      else{status="موقع بس";stStyle=XS.BLUE;pres++;}
-      tW+=st.worked;tL+=st.lateMin;tE+=st.earlyMin;tOT+=st.otMin;tP+=st.pings||0;
-      rows.push([
-        xc(k,band),xc(status,stStyle),
-        xc(st.firstIn?o.fmtTime(st.firstIn):"—",band),
-        xc(st.lastOut?o.fmtTime(st.lastOut):(st.working?"لسه شغال":"—"),band),
-        xc(st.worked>60000?o.fmtDur(st.worked):"—",band),
-        xc(st.lateMin||0,st.lateMin?XS.RED:XS.GREEN),
-        xc(st.earlyMin||0,st.earlyMin?XS.ORANGE:band),
-        xc(st.otMin||0,st.otMin?XS.BLUE:band),
-        xc(st.pings||0,band)
-      ]);
-    });
-    rows.push([xc("الإجمالي ("+pres+" يوم)",XS.TOTAL),xc("",XS.TOTAL),xc("",XS.TOTAL),xc("",XS.TOTAL),
-      xc(tW>60000?o.fmtDur(tW):"—",XS.TOTAL),xc(tL,XS.TOTAL),xc(tE,XS.TOTAL),xc(tOT,XS.TOTAL),xc(tP,XS.TOTAL)]);
-    sheets.push({name:sname("م "+n),rows:rows,widths:[18,13,10,11,13,12,14,11,10]});
   });
-  // 5) كل الشهور (ملخص شهري لكل موظف)
+  var n1=kps.length,d1=H+2,d2=H+1+n1,tr=H+1+n1;   // أرقام صفوف Excel (1-based) للبيانات
+  var sumF=function(c){return "SUM("+L(c)+d1+":"+L(c)+d2+")";};
+  rows[tr]=[xc("الإجمالي",tot()),xf(sumF(1),sum.present,tot(NF.int)),xf(sumF(2),sum.absent,tot(NF.int)),xf(sumF(3),sum.hrs,tot(NF.dec1)),xc("—",tot()),xf(sumF(5),sum.late,tot(NF.int)),xf(sumF(6),sum.early,tot(NF.int)),xf(sumF(7),sum.ot,tot(NF.int)),xf(sumF(8),sum.x,tot(NF.int))];
+  hts[tr]=26;
+  var dashName=sname("الملخص"),qn="'"+dashName+"'";
+  var rg=function(c){return qn+"!$"+L(c)+"$"+d1+":$"+L(c)+"$"+d2;},hdr=function(c){return qn+"!$"+L(c)+"$"+(H+1);};
+  var cr=tr+2,cats=kps.map(function(x){return x.n;});
+  var charts=[
+    {title:"ساعات الشغل لكل موظف",from:[1,cr],to:[5,cr+16],cats:cats,series:[{name:"ساعات الشغل",color:B.teal,refName:hdr(3),refCat:rg(0),refVal:rg(3),vals:kps.map(function(x){return r2(x.kp.totalWorked/36e5);})}]},
+    {title:"دقائق التأخير لكل موظف",from:[5,cr],to:[10,cr+16],cats:cats,series:[{name:"التأخير (د)",color:B.bad,refName:hdr(5),refCat:rg(0),refVal:rg(5),vals:kps.map(function(x){return x.kp.totalLate;})}]},
+    {title:"الحضور مقابل الغياب",from:[1,cr+17],to:[10,cr+34],cats:cats,legend:true,series:[
+      {name:"أيام الحضور",color:B.ok,refName:hdr(1),refCat:rg(0),refVal:rg(1),vals:kps.map(function(x){return x.kp.present;})},
+      {name:"أيام الغياب",color:B.accent,refName:hdr(2),refCat:rg(0),refVal:rg(2),vals:kps.map(function(x){return x.kp.absent;})}]}
+  ];
+  sheets.push({name:dashName,tab:B.navy,rows:rows,heights:hts,merges:mg,widths:[26,11,11,13,15,12,13,11,15],bars:[{ref:L(3)+d1+":"+L(3)+d2,color:B.teal}],charts:charts});
+
+  /* ---------------- 2) السجل اليومي ---------------- */
+  var cols=[
+    {h:"التاريخ",w:12},{h:"اليوم",w:11},{h:"الموظف",w:22},{h:"الحالة",w:13},{h:"الحضور",w:11},{h:"الانصراف",w:12},
+    {h:"ساعات الشغل",w:12},{h:"تأخير (د)",w:10},{h:"خروج بدري (د)",w:12},{h:"سهر (د)",w:10}
+  ];
+  if(hasS)cols.push({h:"خروج من النطاق (مرة)",w:13},{h:"مدة برّه النطاق (د)",w:13},{h:"الموقع",w:20});
+  cols.push({h:"الخريطة",w:10});
+  var nC=cols.length,drows=[],dh={},dm=[];
+  banner(drows,dh,dm,nC,"السجل اليومي التفصيلي — شهر "+o.monthKey);
+  drows[5]=cols.map(function(c){return xc(c.h,sty.hd);});dh[5]=34;
+  var ri3=6,gi=0,tH=0,tL=0,tE=0,tO=0,tX=0,tM=0,tCnt=0;
+  mdays.forEach(function(k){
+    var fri=o.isFriday(k),any=false,band=!!(gi%2);
+    o.list.forEach(function(n){
+      var st=o.dayStats(n,k);
+      if(fri&&!st.has)return;
+      any=true;
+      var s=statusOf(st,k),g=hasS?o.geoDay(n,k):{exits:0,outMs:0,last:null};
+      tH+=st.worked/864e5;tL+=st.lateMin||0;tE+=st.earlyMin||0;tO+=st.otMin||0;tX+=g.exits;tM+=Math.round(g.outMs/60000);if(st.has)tCnt++;
+      var row=[
+        xc(dser(k),bs(band,{nf:NF.date})),xc(wday(k),bs(band)),xc(n,bs(band,{b:1})),xc(s[0],s[1]),
+        st.firstIn?xc(tfr(st.firstIn),bs(band,{nf:NF.time})):xc("—",bs(band,{c:B.mut})),
+        st.lastOut&&!st.working?xc(tfr(st.lastOut),bs(band,{nf:NF.time})):(st.working?xc("لسه شغال",bs(band,{c:B.ok,b:1})):xc("—",bs(band,{c:B.mut}))),
+        st.worked>60000?xc(st.worked/864e5,bs(band,{nf:NF.hm,b:1})):xc("—",bs(band,{c:B.mut})),
+        xc(st.lateMin||0,bs(band,{nf:NF.int,c:st.lateMin?B.bad:B.mut,b:!!st.lateMin})),
+        xc(st.earlyMin||0,bs(band,{nf:NF.int,c:st.earlyMin?B.warn:B.mut,b:!!st.earlyMin})),
+        xc(st.otMin||0,bs(band,{nf:NF.int,c:st.otMin?B.blue:B.mut,b:!!st.otMin}))
+      ];
+      if(hasS){
+        row.push(xc(g.exits,bs(band,{nf:NF.int,c:g.exits?B.bad:B.mut,b:!!g.exits})));
+        row.push(xc(Math.round(g.outMs/60000),bs(band,{nf:NF.int,c:g.outMs>=60000?B.bad:B.mut})));
+        row.push(xc(g.last?g.last.z.site:"—",bs(band,{c:g.last?B.ink:B.mut})));
+      }
+      row.push(st.lastAny&&st.lastAny.lat?xl(o.mapLink(st.lastAny),"فتح",S({bd:"grid",fill:band?B.band:null,c:B.blue,u:1})):xc("—",bs(band,{c:B.mut})));
+      drows[ri3++]=row;
+    });
+    if(any)gi++;
+  });
+  var dFirst=7,dLast=ri3;   // صفوف Excel
+  var tt=ri3;
+  var sub=function(c){return "SUBTOTAL(109,"+L(c)+dFirst+":"+L(c)+dLast+")";};
+  var trow=[xc("الإجمالي حسب الفلتر",tot()),xc(null,tot()),xc(null,tot()),xc(null,tot()),xc(null,tot()),xc(null,tot()),xf(sub(6),tH,tot(NF.hm)),xf(sub(7),tL,tot(NF.int)),xf(sub(8),tE,tot(NF.int)),xf(sub(9),tO,tot(NF.int))];
+  if(hasS){trow.push(xf(sub(10),tX,tot(NF.int)),xf(sub(11),tM,tot(NF.int)),xc(null,tot()));}
+  trow.push(xc(null,tot()));
+  drows[tt]=trow;dh[tt]=26;dm.push(L(0)+(tt+1)+":"+L(5)+(tt+1));
+  if(ri3>6){
+    sheets.push({name:sname("السجل اليومي"),tab:B.accent,rows:drows,heights:dh,merges:dm,widths:cols.map(function(c){return c.w;}),freeze:6,autoFilter:L(0)+"6:"+L(nC-1)+ri3,landscape:true});
+  }
+
+  /* ---------------- 3) الخروج من النطاق ---------------- */
+  if(hasS){
+    var ev=[];
+    o.list.forEach(function(n){mdays.forEach(function(k){o.geoDay(n,k).evts.forEach(function(e){ev.push({n:n,k:k,e:e});});});});
+    ev.sort(function(a,b){return a.e.ts-b.e.ts;});
+    if(ev.length){
+      var zr=[],zh={},zm=[],zc=7;
+      banner(zr,zh,zm,zc,"تنبيهات الخروج من نطاق الشغل — شهر "+o.monthKey);
+      zr[5]=["التاريخ","الموظف","الوقت","الحدث","البعد عن الموقع (م)","أقرب موقع","الخريطة"].map(function(h){return xc(h,sty.hd);});zh[5]=34;
+      ev.forEach(function(x,i){
+        var b=!!(i%2),e=x.e,z=o.zoneFor(x.n,+e.r.lat,+e.r.lng,e.r.acc);
+        var cs=(e.k==="back")?sty.okS:((e.k==="exit")?sty.warnS:sty.badS);
+        zr[6+i]=[xc(dser(x.k),bs(b,{nf:NF.date})),xc(x.n,bs(b,{b:1})),xc(tfr(e.ts),bs(b,{nf:NF.time})),xc(o.alTxt[e.k]||e.k,cs),xc(Math.round(e.d),bs(b,{nf:NF.int})),xc(z?z.site:"—",bs(b)),xl(o.mapLink(e.r),"فتح",S({bd:"grid",fill:b?B.band:null,c:B.blue,u:1}))];
+      });
+      sheets.push({name:sname("الخروج من النطاق"),tab:B.bad,rows:zr,heights:zh,merges:zm,widths:[12,22,11,26,16,20,10],freeze:6,autoFilter:L(0)+"6:"+L(zc-1)+(6+ev.length)});
+    }
+  }
+
+  /* ---------------- 4) شيت لكل موظف (كشف قابل للطباعة والتوقيع) ---------------- */
+  o.list.forEach(function(n,ei){
+    var kp=kps[ei].kp,ex=kps[ei].ex,er=[],eh={},em=[],ec=10;
+    banner(er,eh,em,ec,"كشف حضور الموظف: "+n+" — شهر "+o.monthKey);
+    card(er,eh,em,5,0,1,"أيام الحضور",kp.present,B.ok,NF.int);
+    card(er,eh,em,5,2,3,"أيام الغياب",kp.absent,kp.absent?B.bad:B.ok,NF.int);
+    card(er,eh,em,5,4,5,"ساعات الشغل",r2(kp.totalWorked/36e5),B.blue,NF.dec1);
+    card(er,eh,em,5,6,7,"إجمالي التأخير (د)",kp.totalLate,kp.totalLate?B.bad:B.ok,NF.int);
+    card(er,eh,em,5,8,9,"السهر (د)",kp.totalOT,kp.totalOT?B.blue:B.mut,NF.int);
+    eh[7]=12;
+    var EH=8;
+    er[EH]=["التاريخ","اليوم","الحالة","الحضور","الانصراف","ساعات الشغل","تأخير (د)","خروج بدري (د)","سهر (د)",xLabel].map(function(h){return xc(h,sty.hd);});eh[EH]=34;
+    var rr=EH+1,cnt=0,tw=0,tl=0,te=0,to=0,tx=0;
+    mdays.forEach(function(k){
+      var st=o.dayStats(n,k);
+      if(o.isFriday(k)&&!st.has)return;
+      var b=!!(cnt%2);cnt++;
+      var s=statusOf(st,k),g=hasS?o.geoDay(n,k):{exits:0},xv=hasS?g.exits:(st.pings||0);
+      tw+=st.worked/864e5;tl+=st.lateMin||0;te+=st.earlyMin||0;to+=st.otMin||0;tx+=xv;
+      er[rr++]=[
+        xc(dser(k),bs(b,{nf:NF.date})),xc(wday(k),bs(b)),xc(s[0],s[1]),
+        st.firstIn?xc(tfr(st.firstIn),bs(b,{nf:NF.time})):xc("—",bs(b,{c:B.mut})),
+        st.lastOut&&!st.working?xc(tfr(st.lastOut),bs(b,{nf:NF.time})):(st.working?xc("لسه شغال",bs(b,{c:B.ok,b:1})):xc("—",bs(b,{c:B.mut}))),
+        st.worked>60000?xc(st.worked/864e5,bs(b,{nf:NF.hm,b:1})):xc("—",bs(b,{c:B.mut})),
+        xc(st.lateMin||0,bs(b,{nf:NF.int,c:st.lateMin?B.bad:B.mut,b:!!st.lateMin})),
+        xc(st.earlyMin||0,bs(b,{nf:NF.int,c:st.earlyMin?B.warn:B.mut,b:!!st.earlyMin})),
+        xc(st.otMin||0,bs(b,{nf:NF.int,c:st.otMin?B.blue:B.mut,b:!!st.otMin})),
+        xc(xv,bs(b,{nf:NF.int,c:(hasS&&xv)?B.bad:B.mut,b:!!(hasS&&xv)}))
+      ];
+    });
+    var f1=EH+2,f2=rr,ts=function(c){return "SUM("+L(c)+f1+":"+L(c)+f2+")";};
+    er[rr]=[xc("الإجمالي",tot()),xc(null,tot()),xc(null,tot()),xc(null,tot()),xc(null,tot()),xf(ts(5),tw,tot(NF.hm)),xf(ts(6),tl,tot(NF.int)),xf(ts(7),te,tot(NF.int)),xf(ts(8),to,tot(NF.int)),xf(ts(9),tx,tot(NF.int))];
+    eh[rr]=26;em.push(L(0)+(rr+1)+":"+L(4)+(rr+1));
+    eh[rr+1]=26;
+    put(er,rr+2,0,4,"توقيع الموظف: ____________________",sty.sig,em);
+    put(er,rr+2,5,9,"اعتماد المدير: ____________________",sty.sig,em);
+    eh[rr+2]=30;
+    sheets.push({name:sname("م "+n),tab:B.teal,rows:er,heights:eh,merges:em,widths:[12,11,13,11,12,12,10,13,10,15]});
+  });
+
+  /* ---------------- 5) كل الشهور ---------------- */
   var months={};o.recs.forEach(function(r){months[o.dayKey(r.ts).slice(0,7)]=1;});
   var mlist=Object.keys(months).sort().reverse();
   if(mlist.length){
-    var allRows=[
-      [xc("🗓️ ملخص كل الشهور",XS.TITLE)],
-      [["الشهر",XS.HEADER],["الاسم",XS.HEADER],["أيام الحضور",XS.HGREEN],["أيام الغياب",XS.HRED],["ساعات الشغل",XS.HBLUE],["التأخير (دقيقة)",XS.HRED],["خروج بدري (مرة)",XS.HORANGE],["السهر (دقيقة)",XS.HBLUE]].map(function(pp){return xc(pp[0],pp[1]);})
-    ];
+    var ar=[],ah={},am=[],ac=8;
+    banner(ar,ah,am,ac,"ملخص كل الشهور");
+    ar[5]=["الشهر","الموظف","أيام الحضور","أيام الغياب","ساعات الشغل","التأخير (د)","خروج بدري (مرة)","السهر (د)"].map(function(h){return xc(h,sty.hd);});ah[5]=34;
+    var q=6;
     mlist.forEach(function(mk,mi){
+      var b=!!(mi%2);
       o.list.forEach(function(n){
         var kp=o.monthKPI(n,mk);
-        var band=(mi%2)?XS.BAND:XS.PLAIN;
-        allRows.push([
-          xc(mk,band),xc(n,band),
-          xc(kp.present,kp.present?XS.GREEN:band),
-          xc(kp.absent,kp.absent?XS.RED:XS.GREEN),
-          xc(kp.totalWorked>60000?o.fmtDur(kp.totalWorked):"—",band),
-          xc(kp.totalLate,kp.totalLate?XS.RED:XS.GREEN),
-          xc(kp.earlyCount,kp.earlyCount?XS.ORANGE:band),
-          xc(kp.totalOT,kp.totalOT?XS.BLUE:band)
-        ]);
+        ar[q++]=[xc(mk,bs(b,{b:1})),xc(n,bs(b)),
+          xc(kp.present,bs(b,{nf:NF.int,c:kp.present?B.ok:B.mut,b:!!kp.present})),
+          xc(kp.absent,bs(b,{nf:NF.int,c:kp.absent?B.bad:B.mut,b:!!kp.absent})),
+          xc(r2(kp.totalWorked/36e5),bs(b,{nf:NF.dec1,b:1})),
+          xc(kp.totalLate,bs(b,{nf:NF.int,c:kp.totalLate?B.bad:B.mut,b:!!kp.totalLate})),
+          xc(kp.earlyCount,bs(b,{nf:NF.int,c:kp.earlyCount?B.warn:B.mut,b:!!kp.earlyCount})),
+          xc(kp.totalOT,bs(b,{nf:NF.int,c:kp.totalOT?B.blue:B.mut,b:!!kp.totalOT}))];
       });
     });
-    sheets.push({name:sname("كل الشهور"),rows:allRows,widths:[11,22,11,11,15,13,13,12]});
+    sheets.push({name:sname("كل الشهور"),tab:"8A97A8",rows:ar,heights:ah,merges:am,widths:[11,22,12,12,13,12,14,11],freeze:6,autoFilter:L(0)+"6:"+L(ac-1)+q});
   }
   return sheets;
 }
 //XLSX-END
+
 
 $("btnXlsx").addEventListener("click",function(){
   var k=$("logDate").value||dayKey(Date.now());
@@ -1032,7 +1090,7 @@ $("btnXlsx").addEventListener("click",function(){
   var list=Object.keys(names).sort();
   if(!list.length){toast("مفيش بيانات للتصدير");return;}
   try{
-    var sheets=buildWorkbook({k:k,monthKey:monthKey,list:list,recs:recs,dayStats:dayStats,monthKPI:monthKPI,dayKey:dayKey,fmtTime:fmtTime,fmtDur:fmtDur,mapLink:mapLink,isFriday:isFriday,monthDays:monthDays});
+    var sheets=buildWorkbook({k:k,monthKey:monthKey,list:list,recs:recs,dayStats:dayStats,monthKPI:monthKPI,dayKey:dayKey,fmtTime:fmtTime,fmtDur:fmtDur,mapLink:mapLink,isFriday:isFriday,monthDays:monthDays,geoDay:geoDay,zoneFor:zoneFor,hasSites:hasSites(),alTxt:AL_TXT});
     var bytes=buildXlsx(sheets);
     var a=document.createElement("a");
     a.href=URL.createObjectURL(new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
@@ -1040,7 +1098,7 @@ $("btnXlsx").addEventListener("click",function(){
     a.click();
     toast("اتصدّر ملف Excel ✅");
   }catch(e){
-    toast("حصل خطأ في التصدير");
+    toast("حصل خطأ في التصدير: "+(e&&e.message?e.message:e));
   }
 });
 $("btnSheet").addEventListener("click",function(){
@@ -1082,23 +1140,26 @@ function renderSettings(){
   var el=$("empList");el.innerHTML="";
   state.employees.forEach(function(e){
     var d=document.createElement("div");d.className="emp-line";
-    var info=e.h?(e.code?'الكود: <span class="code">'+esc(e.code)+'</span>':'كود محفوظ (مش ظاهر على الموبايل ده)'):'بدون كود. أي حد يقدر يسجل باسمه';
+    var mine=(e.sites||[]).map(function(id){var s=(state.sites||[]).filter(function(x){return x.id===id})[0];return s?esc(s.name)+" ("+s.r+" م)":"";}).filter(Boolean);
+    var info=(e.h?(e.code?'الكود: <span class="code">'+esc(e.code)+'</span>':'كود محفوظ (بيظهر هنا أول ما تتصل بالخادم)'):'بدون كود. أي حد يقدر يسجل باسمه')+'<br>المواقع: '+(mine.length?mine.join("، "):"كل المواقع");
     d.innerHTML='<div><b>'+esc(e.name)+'</b><div class="muted">'+info+'</div></div>';
     var acts=document.createElement("div");acts.className="acts";
-    var g=document.createElement("button");g.className="smallbtn";g.textContent=e.h?"كود جديد":"توليد كود";
-    g.addEventListener("click",function(){genCode(e,true);});
+    var g=document.createElement("button");g.className="smallbtn";g.textContent=e.h?"تعديل الكود":"تحديد كود";
+    g.addEventListener("click",function(){editCode(e);});
+    var pz=document.createElement("button");pz.className="smallbtn";pz.textContent="موقع ونطاق";
+    pz.addEventListener("click",function(){personalSite(e);});
     var b=document.createElement("button");b.className="delbtn";b.textContent="مسح";
     b.addEventListener("click",function(){
       if(!confirm("تمسح "+e.name+"؟ (سجلاته هتفضل)"))return;
       state.employees=state.employees.filter(function(x){return x.id!==e.id});
       saveState();pushState();renderSettings();
     });
-    acts.appendChild(g);acts.appendChild(b);d.appendChild(acts);el.appendChild(d);
+    acts.appendChild(g);acts.appendChild(pz);acts.appendChild(b);d.appendChild(acts);el.appendChild(d);
     if((state.sites||[]).length>=2){
       var cr=document.createElement("div");cr.className="chips";
       var lb=document.createElement("span");lb.className="lb";lb.textContent="مواقعه:";cr.appendChild(lb);
       state.sites.forEach(function(s){
-        var c=document.createElement("button");c.className="chip"+((e.sites||[]).indexOf(s.id)>-1?" sel":"");c.textContent=s.name;
+        var c=document.createElement("button");c.className="chip"+((e.sites||[]).indexOf(s.id)>-1?" sel":"");c.textContent=s.name+" ("+s.r+" م)";
         c.addEventListener("click",function(){
           var cur=e.sites||[],ix=cur.indexOf(s.id);
           e.sites=ix>-1?cur.filter(function(x){return x!==s.id}):cur.concat([s.id]);
@@ -1112,11 +1173,25 @@ function renderSettings(){
   });
   if(!state.employees.length)el.innerHTML='<div class="muted">مفيش موظفين لسه. ضيف أول موظف من تحت.</div>';
 }
-function genCode(e,push){
-  var c=String(Math.floor(1000+Math.random()*9000));
+function setCode(e,c,push){
   e.code=c;e.h=cyrb53(e.name+"|"+c);saveState();
   if(push)pushState();
   renderSettings();toast("كود "+e.name+": "+c+" — اديهوله");
+}
+function genCode(e,push){setCode(e,String(Math.floor(1000+Math.random()*9000)),push);}
+function editCode(e){
+  if(!online){toast("مفيش اتصال بالخادم. اتصل وجرب تاني عشان الكود مايتغيّرش عندك بس.");return;}
+  var had=!!e.h;
+  var v=prompt("اكتب كود من ٤ أرقام لـ "+e.name+(had?"\n(الكود الحالي هيتلغي والموظف هيحتاج الجديد)":"")+"\nسيبه فاضي لتوليد كود عشوائي:",e.code||"");
+  if(v===null)return;
+  v=v.trim();
+  if(v===""){
+    if(had&&!confirm("تولّد كود عشوائي جديد لـ "+e.name+"؟ الكود القديم هيتلغي."))return;
+    v=String(Math.floor(1000+Math.random()*9000));
+  }
+  if(!/^\d{4}$/.test(v)){toast("الكود لازم ٤ أرقام بس");return;}
+  if(v===e.code){toast("الكود زي ما هو");return;}
+  setCode(e,v,true);
 }
 $("shiftStart").addEventListener("change",function(){state.shiftStart=this.value||"08:00";saveState();toast("بداية الشفت: "+state.shiftStart);});
 $("shiftEnd").addEventListener("change",function(){state.shiftEnd=this.value||"17:00";saveState();toast("نهاية الشفت: "+state.shiftEnd);});
@@ -1124,9 +1199,12 @@ $("btnAddEmp").addEventListener("click",function(){
   var n=$("newEmp").value.trim();
   if(!n)return;
   if(state.employees.some(function(x){return x.name===n;})){toast("الاسم ده موجود");return;}
-  var e={id:Date.now(),name:n,h:"",code:""};
-  state.employees.push(e);genCode(e,false);
-  $("newEmp").value="";pushState();
+  var cv=$("newCode").value.trim();
+  if(cv&&!/^\d{4}$/.test(cv)){toast("الكود لازم ٤ أرقام بس");return;}
+  var e={id:Date.now(),name:n,h:"",code:"",sites:[]};
+  state.employees.push(e);
+  if(cv)setCode(e,cv,false);else genCode(e,false);
+  $("newEmp").value="";$("newCode").value="";pushState();
 });
 $("pingSel").addEventListener("change",function(){
   state.pingMin=+this.value;saveState();pushState();toast("الفحص بقى كل "+this.value+" دقيقة");
@@ -1150,11 +1228,17 @@ $("btnWipe").addEventListener("click",function(){
   recs=[];saveRecs();toast("اتمسحت سجلات الموبايل");
 });
 // مواقع الشغل
-var editSite=null;
+var editSite=null,assignTo=null;
 function fillSiteForm(s){
   $("siteName").value=s?s.name:"";$("siteLat").value=s?s.lat:"";$("siteLng").value=s?s.lng:"";
   $("siteR").value=s?s.r:200;$("siteFar").value=s?s.far:1000;
-  $("siteFormT").textContent=s?"تعديل الموقع":"إضافة موقع جديد";$("btnSiteCancel").hidden=!s;editSite=s?s.id:null;
+  $("siteFormT").textContent=s?"تعديل الموقع":"إضافة موقع جديد";$("btnSiteCancel").hidden=!s;editSite=s?s.id:null;assignTo=null;
+}
+function personalSite(e){
+  fillSiteForm(null);assignTo=e.id;
+  $("siteName").value="موقع "+e.name;$("siteFormT").textContent="موقع ونطاق خاص بـ "+e.name;$("btnSiteCancel").hidden=false;
+  $("siteName").scrollIntoView({behavior:"smooth",block:"center"});
+  toast("حدد إحداثيات ونطاق "+e.name+" وبعدين اضغط حفظ الموقع");
 }
 fillSiteForm(null);
 $("siteLat").addEventListener("input",function(){
@@ -1178,9 +1262,12 @@ $("btnSite").addEventListener("click",function(){
   if(editSite){state.sites=state.sites.map(function(s){return s.id===editSite?{id:s.id,name:name,lat:lat,lng:lng,r:r,far:far}:s;});}
   else{
     if(state.sites.length>=30){toast("أقصى عدد ٣٠ موقع");return;}
-    state.sites.push({id:"s"+Date.now().toString(36),name:name,lat:lat,lng:lng,r:r,far:far});
+    var nid="s"+Date.now().toString(36);
+    state.sites.push({id:nid,name:name,lat:lat,lng:lng,r:r,far:far});
+    if(assignTo){state.employees.forEach(function(e){if(e.id===assignTo)e.sites=(e.sites||[]).concat([nid]);});}
   }
-  saveState();pushState();fillSiteForm(null);renderSettings();toast("اتحفظ الموقع");
+  var wasAssign=assignTo;
+  saveState();pushState();fillSiteForm(null);renderSettings();toast(wasAssign?"اتحفظ الموقع واتحدد للموظف":"اتحفظ الموقع");
 });
 $("btnSiteCancel").addEventListener("click",function(){fillSiteForm(null);});
 $("siteStrict").addEventListener("change",function(){state.strict=this.checked;saveState();pushState();toast(this.checked?"منع الحضور من برّه المواقع: شغال":"منع الحضور من برّه المواقع: واقف");});
