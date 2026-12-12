@@ -100,6 +100,15 @@ label{font-size:13px;color:var(--mut);display:block;margin:10px 0 4px}
 @media (prefers-color-scheme:dark){.pinwrap svg{color:var(--acc)}}
 .pinwrap input{text-align:center;font-size:26px;letter-spacing:10px;direction:ltr;margin-top:10px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.mp{position:fixed;inset:0;z-index:40;background:var(--bg);display:flex;flex-direction:column;max-width:560px;margin:0 auto}
+.mp-top{display:flex;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;background:var(--hero);color:#fff}
+.mp-top button{flex:1;border-radius:12px;padding:9px;font-weight:600;background:rgba(255,255,255,.14)}
+.mp-top button.sel{background:var(--acc);color:#10243E}
+#mpMap{flex:1;min-height:0;z-index:0}
+.mp-bot{padding:12px 14px calc(env(safe-area-inset-bottom) + 12px);background:var(--panel);border-top:1px solid var(--line)}
+.mp-bot input[type=range]{padding:0;background:none;border:0;accent-color:var(--acc);margin:6px 0 10px}
+.mp-bot .row{margin:0}.mp-bot .bigbtn{margin:0}
+.mp-pin{width:22px;height:22px;border-radius:50%;background:#D9483B;border:4px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.5)}
 </style>
 </head>
 <body data-v="v-pin">
@@ -135,6 +144,10 @@ label{font-size:13px;color:var(--mut);display:block;margin:10px 0 4px}
       <div id="siteList"></div>
       <h2 id="siteFormT" style="margin-top:16px;font-size:15px">إضافة موقع جديد</h2>
       <input id="siteName" placeholder="اسم الموقع (مثلًا: مشروع المول)">
+      <button class="bigbtn btn-in" id="btnMapPick" style="margin:10px 0 0">اختار من الخريطة</button>
+      <details style="margin-top:8px"><summary class="muted">تفعيل خرائط جوجل (مفتاح API)</summary>
+        <div class="row" style="margin-top:8px"><input type="password" id="gKey" placeholder="AIza…" autocomplete="off" style="direction:ltr"><button class="bigbtn btn-sec" id="btnGKey" style="width:auto;margin:0;padding:12px 18px">حفظ</button></div>
+      </details>
       <button class="bigbtn btn-sec" id="btnSiteHere" style="margin-top:10px">استخدم موقعي الحالي كمركز</button>
       <label>إحداثيات المركز (ممكن تلزق "30.01854, 31.43208" من خرائط جوجل)</label>
       <div class="row"><input id="siteLat" inputmode="decimal" placeholder="خط العرض" style="direction:ltr"><input id="siteLng" inputmode="decimal" placeholder="خط الطول" style="direction:ltr"></div>
@@ -199,6 +212,15 @@ label{font-size:13px;color:var(--mut);display:block;margin:10px 0 4px}
   <button class="tab" data-v="v-set"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>الإعدادات</button>
 </nav>
 <div class="toast" id="toast"></div>
+<div class="mp" id="mp" hidden role="dialog" aria-label="اختيار الموقع من الخريطة">
+  <div class="mp-top"><button id="mpStreet" class="sel">خريطة</button><button id="mpSat">قمر صناعي</button><button id="mpMe">موقعي</button></div>
+  <div id="mpMap" dir="ltr"></div>
+  <div class="mp-bot">
+    <div id="mpInfo" class="muted">دوس على المكان في الخريطة، أو اسحب النقطة الحمرا.</div>
+    <input type="range" id="mpR" min="30" max="1000" step="10" aria-label="نطاق الموقع بالمتر">
+    <div class="row"><button class="bigbtn btn-in" id="mpOk">استخدم المكان ده</button><button class="bigbtn btn-sec" id="mpCancel" style="width:auto;padding:14px 18px">إلغاء</button></div>
+  </div>
+</div>
 
 
 <script>
@@ -1227,6 +1249,123 @@ $("btnWipe").addEventListener("click",function(){
   if(!confirm("هتمسح السجلات المتخزنة على الموبايل ده بس. متأكد؟"))return;
   recs=[];saveRecs();toast("اتمسحت سجلات الموبايل");
 });
+// اختيار الموقع من الخريطة
+var LF="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.";
+var mpMap=null,mpMark=null,mpCirc=null,mpPt=null,mpLayers=null,mpOld=null,leafletBusy=false;
+function loadLeaflet(cb){
+  if(window.L){cb();return;}
+  if(leafletBusy)return;leafletBusy=true;
+  var c=document.createElement("link");c.rel="stylesheet";c.href=LF+"css";document.head.appendChild(c);
+  var j=document.createElement("script");j.src=LF+"js";
+  j.onload=function(){leafletBusy=false;cb();};
+  j.onerror=function(){leafletBusy=false;j.remove();c.remove();toast("مش قادر أحمّل الخريطة. اتأكد من النت وجرب تاني");};
+  document.head.appendChild(j);
+}
+var gMap=null,gMark=null,gCirc=null,gOld=[],useG=false;
+function gKey(){return localStorage.getItem("att6_gkey")||"";}
+window.gm_authFailure=function(){toast("جوجل رفض المفتاح. راجع تفعيل Maps JavaScript API والفوترة");};
+function loadGoogle(cb){
+  if(window.google&&google.maps){cb();return;}
+  if(leafletBusy)return;leafletBusy=true;
+  window.gmReady=function(){leafletBusy=false;cb();};
+  var j=document.createElement("script");
+  j.src="https://maps.googleapis.com/maps/api/js?language=ar&region=EG&callback=gmReady&key="+encodeURIComponent(gKey());
+  j.onerror=function(){leafletBusy=false;j.remove();toast("مش قادر أحمّل خرائط جوجل. اتأكد من النت");};
+  document.head.appendChild(j);
+}
+function gDraw(){
+  var r=+$("mpR").value;
+  if(!mpPt){$("mpInfo").textContent="دوس على المكان في الخريطة، أو اسحب العلامة.";return;}
+  if(!gMark){
+    gMark=new google.maps.Marker({map:gMap,draggable:true,position:mpPt});
+    gCirc=new google.maps.Circle({map:gMap,strokeColor:"#12946E",strokeWeight:2,fillColor:"#12946E",fillOpacity:.15,clickable:false});
+    gMark.addListener("drag",function(e){mpPt=e.latLng.toJSON();gDraw();});
+  }
+  gMark.setPosition(mpPt);gCirc.setCenter(mpPt);gCirc.setRadius(r);
+  $("mpInfo").textContent="نطاق "+r+" متر حوالين العلامة";
+}
+function openGoogle(){
+  loadGoogle(function(){
+    var lat=parseFloat($("siteLat").value),lng=parseFloat($("siteLng").value),has=isFinite(lat)&&isFinite(lng);
+    var first=(state.sites||[])[0],center=has?{lat:lat,lng:lng}:(first?{lat:first.lat,lng:first.lng}:{lat:30.0444,lng:31.2357});
+    $("mp").hidden=false;
+    if(!gMap){
+      gMap=new google.maps.Map($("mpMap"),{center:center,zoom:11,mapTypeControl:false,streetViewControl:false,fullscreenControl:false,gestureHandling:"greedy"});
+      gMap.addListener("click",function(e){mpPt=e.latLng.toJSON();gDraw();});
+    }
+    if(gMark){gMark.setMap(null);gCirc.setMap(null);gMark=gCirc=null;}
+    gOld.forEach(function(c){c.setMap(null);});
+    gOld=(state.sites||[]).map(function(x){return new google.maps.Circle({map:gMap,center:{lat:x.lat,lng:x.lng},radius:x.r,strokeColor:"#2F6FDB",strokeWeight:1,fillOpacity:.08,clickable:false});});
+    var r=parseInt($("siteR").value,10)||200;$("mpR").max=Math.max(1000,r);$("mpR").value=r;
+    gMap.setCenter(center);gMap.setZoom(has||first?17:11);
+    mpPt=has?center:null;gDraw();
+  });
+}
+function mpDraw(){
+  if(useG){gDraw();return;}
+  var r=+$("mpR").value;
+  if(!mpPt){$("mpInfo").textContent="دوس على المكان في الخريطة، أو اسحب النقطة الحمرا.";return;}
+  if(!mpMark){
+    mpMark=L.marker(mpPt,{draggable:true,icon:L.divIcon({className:"",html:'<div class="mp-pin"></div>',iconSize:[22,22],iconAnchor:[11,11]})}).addTo(mpMap);
+    mpCirc=L.circle(mpPt,{radius:r,color:"#12946E"}).addTo(mpMap);
+    mpMark.on("drag",function(){mpPt=mpMark.getLatLng();mpDraw();});
+  }
+  mpMark.setLatLng(mpPt);mpCirc.setLatLng(mpPt).setRadius(r);
+  $("mpInfo").textContent="نطاق "+r+" متر حوالين النقطة";
+}
+function mpLayer(sat){
+  if(useG){gMap.setMapTypeId(sat?"hybrid":"roadmap");$("mpSat").classList.toggle("sel",sat);$("mpStreet").classList.toggle("sel",!sat);return;}
+  mpMap.removeLayer(mpLayers[sat?0:1]);mpLayers[sat?1:0].addTo(mpMap);
+  $("mpSat").classList.toggle("sel",sat);$("mpStreet").classList.toggle("sel",!sat);
+}
+function openMap(){
+  useG=!!gKey();if(useG){openGoogle();return;}
+  loadLeaflet(function(){
+    var lat=parseFloat($("siteLat").value),lng=parseFloat($("siteLng").value),has=isFinite(lat)&&isFinite(lng);
+    var first=(state.sites||[])[0],center=has?[lat,lng]:(first?[first.lat,first.lng]:[30.0444,31.2357]);
+    $("mp").hidden=false;
+    if(!mpMap){
+      mpMap=L.map("mpMap",{zoomControl:true});
+      var esri="https://server.arcgisonline.com/ArcGIS/rest/services/",tail="/MapServer/tile/{z}/{y}/{x}";
+      // خرائط OSM بترفض الطلبات من ملف محلي (file://)، فبنستخدم Esri في الحالة دي
+      var street=location.protocol==="file:"
+        ?L.tileLayer(esri+"World_Street_Map"+tail,{maxZoom:19,attribution:"Tiles &copy; Esri"})
+        :L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,referrerPolicy:"strict-origin-when-cross-origin",attribution:"&copy; OpenStreetMap contributors"});
+      mpLayers=[street,L.tileLayer(esri+"World_Imagery"+tail,{maxZoom:19,attribution:"Tiles &copy; Esri"})];
+      street.addTo(mpMap);
+      mpMap.on("click",function(e){mpPt=e.latlng;mpDraw();});
+    }
+    if(mpMark){mpMap.removeLayer(mpMark);mpMap.removeLayer(mpCirc);mpMark=mpCirc=null;}
+    if(mpOld)mpMap.removeLayer(mpOld);
+    mpOld=L.layerGroup((state.sites||[]).map(function(x){return L.circle([x.lat,x.lng],{radius:x.r,color:"#2F6FDB",weight:1,interactive:false});})).addTo(mpMap);
+    var r=parseInt($("siteR").value,10)||200;$("mpR").max=Math.max(1000,r);$("mpR").value=r;
+    mpMap.invalidateSize();mpMap.setView(center,has||first?16:11);
+    mpPt=has?L.latLng(lat,lng):null;mpDraw();
+  });
+}
+$("btnMapPick").addEventListener("click",openMap);
+$("gKey").value=gKey();
+$("btnGKey").addEventListener("click",function(){
+  var v=$("gKey").value.trim();
+  if(v)localStorage.setItem("att6_gkey",v);else localStorage.removeItem("att6_gkey");
+  toast("اتحفظ المفتاح");setTimeout(function(){location.reload();},800);
+});
+$("mpR").addEventListener("input",mpDraw);
+$("mpStreet").addEventListener("click",function(){mpLayer(false);});
+$("mpSat").addEventListener("click",function(){mpLayer(true);});
+$("mpMe").addEventListener("click",function(){
+  if(!navigator.geolocation){toast("المتصفح مش بيدعم الموقع");return;}
+  toast("بجيب موقعك…");
+  navigator.geolocation.getCurrentPosition(function(p){var q={lat:p.coords.latitude,lng:p.coords.longitude};if(useG){gMap.setCenter(q);gMap.setZoom(18);mpPt=q;}else{mpMap.setView(q,17);mpPt=L.latLng(q.lat,q.lng);}mpDraw();},function(){toast("مش قادر أجيب الموقع");},{enableHighAccuracy:true,timeout:15000});
+});
+$("mpCancel").addEventListener("click",function(){$("mp").hidden=true;});
+$("mpOk").addEventListener("click",function(){
+  if(!mpPt){toast("اختار مكان على الخريطة الأول");return;}
+  var p=mpPt.wrap?mpPt.wrap():mpPt;
+  $("siteLat").value=p.lat.toFixed(6);$("siteLng").value=p.lng.toFixed(6);$("siteR").value=$("mpR").value;
+  $("mp").hidden=true;toast("اتحدد المكان. اكتب الاسم واضغط حفظ الموقع");
+});
+
 // مواقع الشغل
 var editSite=null,assignTo=null;
 function fillSiteForm(s){
