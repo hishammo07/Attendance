@@ -478,12 +478,15 @@ function bgOnFix(loc,err){
 }
 function startBg(){
   if(!BG||bgId!==null||!state.empId||DEMO)return; bgId='pending'; bgWant=true;
-  BG.addWatcher({backgroundTitle:'تسجيل الحضور شغال',backgroundMessage:'بنسجّل موقعك من الحضور لحد الانصراف بس',requestPermissions:true,stale:false,distanceFilter:0},bgOnFix)
-    .then(function(id){ if(bgWant)bgId=id; else{BG.removeWatcher({id:id});bgId=null;} })
-    .catch(function(){bgId=null;});
+  function fail(){bgId=null;}
+  try{
+    // addWatcher ممكن يرجّع رقم المتتبع مباشرة أو Promise، حسب طريقة تحميل الإضافة
+    var res=BG.addWatcher({backgroundTitle:'تسجيل الحضور شغال',backgroundMessage:'بنسجّل موقعك من الحضور لحد الانصراف بس',requestPermissions:true,stale:false,distanceFilter:0},bgOnFix);
+    Promise.resolve(res).then(function(id){ if(bgWant)bgId=id; else{BG.removeWatcher({id:id});bgId=null;} }).catch(fail);
+  }catch(e){fail();dbg('bg FAIL '+e.message);}
 }
 function stopBg(){ bgWant=false; if(BG&&bgId&&bgId!=='pending'){BG.removeWatcher({id:bgId});} if(bgId!=='pending')bgId=null; }
-function syncBg(){ if(!NATIVE)return; if(state.empId&&isWorking()&&!needsCode())startBg(); else stopBg(); }
+function syncBg(){ if(!NATIVE)return; try{ if(state.empId&&isWorking()&&!needsCode())startBg(); else stopBg(); }catch(e){dbg('bg FAIL '+e.message);} }
 function accOf(p){var a=p.coords.accuracy;return isFinite(a)?a:9999;}
 function mkFix(p){var f={lat:p.coords.latitude,lng:p.coords.longitude,acc:accOf(p),ts:Date.now()};lastFix=f;setGps('ok',f.acc);return f;}
 function once(){return new Promise(function(res,rej){navigator.geolocation.getCurrentPosition(res,rej,{enableHighAccuracy:true,timeout:15000,maximumAge:0});});}
