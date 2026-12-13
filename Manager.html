@@ -228,9 +228,11 @@ label{font-size:13px;color:var(--mut);display:block;margin:10px 0 4px}
 "use strict";
 var $=function(id){return document.getElementById(id)};
 
-var BACKEND_CONST="https://script.google.com/macros/s/AKfycbzorKRJtUvobEuJB0TafCKrdKNvb03piNC80hEqN-wlrGj4exG1E__OpgQlxO7-vJIooQ/exec";
-var SHEET_CONST="https://docs.google.com/spreadsheets/d/1zyDCeUdIWfOs9r5iGN54oj6eQUFWbHoQ8vp7TSloN0U/edit";
+var BACKEND_CONST="https://script.google.com/macros/s/AKfycbw0Mmp2nXTkHamCTY61A_v76YyTM8sjqvZ_HbPe4xoGv6MKcFk-SWJ31KLazDGYkS3VNw/exec";
+var SHEET_CONST="https://docs.google.com/spreadsheets/d/1vGll85sc91naLIBZlOEhtGZDKqrVt9b985faJiNVGO4/edit";
 function SHEET_URL(){return localStorage.getItem("att6_sheet")||SHEET_CONST||"";}
+// لو رابط الشيت اتغيّر في الملف: امسح الرابط القديم المتخزن على الجهاز
+(function(){try{if(localStorage.getItem("att6_defsheet")!==SHEET_CONST){localStorage.removeItem("att6_sheet");localStorage.setItem("att6_defsheet",SHEET_CONST);}}catch(e){}})();
 function BACKEND_URL(){return localStorage.getItem("att6_backend")||BACKEND_CONST||"";}
 
 var LS_STATE="att6_state", LS_REC="att6_records", LS_PIN="att6_pin";
@@ -340,9 +342,12 @@ function syncFromServer(cb){
       else if(r.site&&isFinite(+r.site.lat)&&isFinite(+r.site.lng)&&!(r.v>=3)){state.sites=[{id:"s1",name:"الموقع الرئيسي",lat:+r.site.lat,lng:+r.site.lng,r:+r.site.r||200,far:+r.site.far||1000}];state.strict=!!r.site.strict;srv.site=true;}
       else srv.site=hasSites()?false:null;
       var srvList=r.employees||[];
-      if(!srvList.length&&state.employees.length){ /* الخادم جديد: خلّي القائمة المحلية */ }
+      if(r.shiftStart)state.shiftStart=r.shiftStart;
+      if(r.shiftEnd)state.shiftEnd=r.shiftEnd;
+      if(r.init){state.sites=ssv.map(function(s){return {id:s.id,name:s.name,lat:+s.lat,lng:+s.lng,r:+s.r||200,far:+s.far||1000};});state.strict=!!r.strict;srv.site=ssv.length?true:null;}
+      if(!r.init&&!srvList.length&&state.employees.length){ /* الخادم جديد: خلّي القائمة المحلية */ }
       else state.employees=mergeEmps(srvList);
-      if(!autoPushed&&((!srvList.length&&state.employees.length)||(!(r.sites&&r.sites.length)&&hasSites()&&r.v>=3))){autoPushed=true;setTimeout(pushState,300);}
+      if(!r.init&&!autoPushed&&unlocked&&getPin()&&((!srvList.length&&state.employees.length)||(!(r.sites&&r.sites.length)&&hasSites()&&r.v>=3))){autoPushed=true;setTimeout(pushState,300);}
       state.pingMin=r.pingMin||state.pingMin;
       saveState();
       if(cb)cb();
@@ -361,7 +366,7 @@ function syncFromServer(cb){
 }
 function pushState(pinNew){
   if(!online){toast("مفيش اتصال دلوقتي. اتصل وجرب تاني.");return;}
-  var st={employees:state.employees.map(function(e){return {id:e.id,name:e.name,h:e.h||"",code:e.code||"",sites:e.sites||[]};}),pingMin:state.pingMin,sites:state.sites||[],strict:!!state.strict};
+  var st={employees:state.employees.map(function(e){return {id:e.id,name:e.name,h:e.h||"",code:e.code||"",sites:e.sites||[]};}),pingMin:state.pingMin,shiftStart:state.shiftStart,shiftEnd:state.shiftEnd,sites:state.sites||[],strict:!!state.strict};
   if(hasSites()){var f0=state.sites[0];st.site={lat:f0.lat,lng:f0.lng,r:f0.r,far:f0.far,strict:!!state.strict};}
   var params={action:"set",pin:getPin(),state:JSON.stringify(st)};
   if(pinNew)params.pinNew=pinNew;
@@ -430,12 +435,8 @@ function renderLog(){
   }else drawLog();
 }
 function mergeRecs(serverRecs){
-  var byId={};
-  recs.forEach(function(r){byId[r.id]=r;});
-  serverRecs.forEach(function(r){
-    var id="s"+r.ts+"_"+r.empId+"_"+r.type;
-    if(!byId[id]){r.id=id;recs.push(r);byId[id]=r;}
-  });
+  if(!Array.isArray(serverRecs))return;
+  recs=serverRecs.map(function(r){r.id="s"+r.ts+"_"+r.empId+"_"+r.type;return r;});
   saveRecs();
 }
 $("logDate").addEventListener("change",drawLog);
@@ -1215,8 +1216,8 @@ function editCode(e){
   if(v===e.code){toast("الكود زي ما هو");return;}
   setCode(e,v,true);
 }
-$("shiftStart").addEventListener("change",function(){state.shiftStart=this.value||"08:00";saveState();toast("بداية الشفت: "+state.shiftStart);});
-$("shiftEnd").addEventListener("change",function(){state.shiftEnd=this.value||"17:00";saveState();toast("نهاية الشفت: "+state.shiftEnd);});
+$("shiftStart").addEventListener("change",function(){state.shiftStart=this.value||"08:00";saveState();pushState();});
+$("shiftEnd").addEventListener("change",function(){state.shiftEnd=this.value||"17:00";saveState();pushState();});
 $("btnAddEmp").addEventListener("click",function(){
   var n=$("newEmp").value.trim();
   if(!n)return;

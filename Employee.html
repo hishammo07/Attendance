@@ -298,7 +298,7 @@ function dbg(m){ if(!DEBUG)return; var d=$('dbg'); d.style.display='block'; d.te
 
 /* ---------- التخزين والحالة ---------- */
 var DEF_EMP=['أحمد محمود','مصطفى كريم','محمد سيد','عصام عبد الله','كريم عادل','محمود حسن','يوسف علي','حسن إبراهيم'];
-var DEF_BACKEND='https://script.google.com/macros/s/AKfycbzorKRJtUvobEuJB0TafCKrdKNvb03piNC80hEqN-wlrGj4exG1E__OpgQlxO7-vJIooQ/exec';
+var DEF_BACKEND='https://script.google.com/macros/s/AKfycbw0Mmp2nXTkHamCTY61A_v76YyTM8sjqvZ_HbPe4xoGv6MKcFk-SWJ31KLazDGYkS3VNw/exec';
 var LS=(function(){try{localStorage.setItem('__t','1');localStorage.removeItem('__t');return localStorage;}catch(e){var m={};return{getItem:function(k){return(k in m)?m[k]:null;},setItem:function(k,v){m[k]=String(v);},removeItem:function(k){delete m[k];}};}})();
 var K='att7_';
 function jget(k,d){try{var v=JSON.parse(LS.getItem(K+k));return v==null?d:v;}catch(e){return d;}}
