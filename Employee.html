@@ -488,11 +488,25 @@ function startBg(){
 function stopBg(){ bgWant=false; if(BG&&bgId&&bgId!=='pending'){BG.removeWatcher({id:bgId});} if(bgId!=='pending')bgId=null; }
 function syncBg(){ if(!NATIVE)return; try{ if(state.empId&&isWorking()&&!needsCode())startBg(); else stopBg(); }catch(e){dbg('bg FAIL '+e.message);} }
 function accOf(p){var a=p.coords.accuracy;return isFinite(a)?a:9999;}
-function mkFix(p){var f={lat:p.coords.latitude,lng:p.coords.longitude,acc:accOf(p),ts:Date.now()};lastFix=f;setGps('ok',f.acc);return f;}
-function once(){return new Promise(function(res,rej){navigator.geolocation.getCurrentPosition(res,rej,{enableHighAccuracy:true,timeout:15000,maximumAge:0});});}
+function mkFix(p){var f={lat:p.coords.latitude,lng:p.coords.longitude,acc:accOf(p),ts:Date.now()};lastFix=f;geoBad=false;setGps('ok',f.acc);return f;}
+var geoBad=false;
+function webOnce(){return new Promise(function(res,rej){navigator.geolocation.getCurrentPosition(res,rej,{enableHighAccuracy:true,timeout:15000,maximumAge:0});});}
+// قراءة واحدة من أندرويد نفسه لو متصفح التطبيق علّق بعد ما الموقع كان مقفول
+function nativeOnce(){return new Promise(function(res,rej){
+  var id=null,over=false,t=setTimeout(function(){end(rej,{code:3});},15000);
+  function end(fn,v){if(over)return;over=true;clearTimeout(t);if(id!==null)BG.removeWatcher({id:id});fn(v);}
+  try{
+    Promise.resolve(BG.addWatcher({requestPermissions:true,stale:false,distanceFilter:0},function(l,err){
+      if(err)end(rej,{code:err.code==='NOT_AUTHORIZED'?1:2});
+      else if(l)end(res,{coords:{latitude:l.latitude,longitude:l.longitude,accuracy:l.accuracy}});
+    })).then(function(x){id=x;if(over)BG.removeWatcher({id:x});}).catch(function(){end(rej,{code:2});});
+  }catch(e){end(rej,{code:2});}
+});}
+function once(){return webOnce().catch(function(e){geoBad=true;stopWatch();if(NATIVE&&BG)return nativeOnce();throw e;});}
 function getFix(){
   if(!navigator.geolocation)return Promise.reject({code:0});
   if(lastFix&&Date.now()-lastFix.ts<20000&&lastFix.acc<=50)return Promise.resolve(lastFix);
+  if(geoBad)stopWatch(); // ابدأ طلب موقع جديد من الأول
   return once().then(function(p1){
     var f=mkFix(p1); if(f.acc<=50)return f;
     return new Promise(function(r){setTimeout(r,2500);}).then(once).then(function(p2){var g=mkFix(p2);return g.acc<f.acc?g:f;},function(){return f;});
@@ -514,7 +528,7 @@ function setGps(kind,acc){
 function startWatch(){
   if(wid!==null||!navigator.geolocation||!state.empId||DEMO)return;
   setGps('wait');
-  wid=navigator.geolocation.watchPosition(function(p){mkFix(p);zoneCheck();},function(e){ if(e.code===1)setGps('denied'); else if(e.code===2)setGps('err'); },{enableHighAccuracy:true,maximumAge:10000,timeout:30000});
+  wid=navigator.geolocation.watchPosition(function(p){mkFix(p);zoneCheck();},function(e){ if(e.code===3)return; geoBad=true; stopWatch(); setGps(e.code===1?'denied':'err'); },{enableHighAccuracy:true,maximumAge:10000,timeout:30000});
 }
 function zoneBanner(){
   var zb=$('zoneB'); if(!zb)return null;
@@ -802,6 +816,9 @@ setHold(0);
 render(); renderMe();
 setInterval(tick,1000);
 setInterval(autoCheck,30000);
+// لو الموقع كان مقفول: حاول تاني كل ٥ ثواني لحد ما يتفتح
+setInterval(function(){if(geoBad&&!busy&&!document.hidden){stopWatch();startWatch();}},5000);
+window.addEventListener('focus',function(){if(geoBad){stopWatch();startWatch();}});
 setInterval(pullConfig,120000);
 setInterval(flush,30000);
 window.addEventListener('online',function(){syncUI();flush();pullConfig();});
