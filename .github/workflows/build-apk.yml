@@ -26,6 +26,16 @@ jobs:
       - name: Create Android project
         run: npx cap add android
 
+      - name: App icon
+        run: |
+          R=android/app/src/main/res
+          rm -rf $R/mipmap-anydpi-v26
+          for p in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            for n in ic_launcher ic_launcher_round; do
+              convert icon.png -resize ${p#*:}x${p#*:} $R/mipmap-${p%:*}/$n.png
+            done
+          done
+
       - name: Sync web files and plugins
         run: npx cap sync android
 
